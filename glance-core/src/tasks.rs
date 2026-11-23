@@ -1,6 +1,7 @@
 use serde::Deserialize;
 use serde::Serialize;
 
+use crate::summary::HouseholdScope;
 use crate::url_base::is_app_path;
 
 /// 总览引擎已经生成的一条待办。href 只接受站内路径。
@@ -15,6 +16,7 @@ pub struct TaskSnap {
 #[derive(Debug, Deserialize)]
 struct TasksBody {
     ok: Option<bool>,
+    scope: Option<HouseholdScope>,
     tasks: Option<Vec<TaskBody>>,
 }
 
@@ -27,19 +29,28 @@ struct TaskBody {
 }
 
 pub fn parse_tasks(body: &str) -> Result<Vec<TaskSnap>, &'static str> {
+    parse_task_response(body).map(|(_, tasks)| tasks)
+}
+
+pub fn parse_task_response(
+    body: &str,
+) -> Result<(Option<HouseholdScope>, Vec<TaskSnap>), &'static str> {
     let parsed: TasksBody = serde_json::from_str(body).map_err(|_| "待办响应无法解析")?;
     if parsed.ok != Some(true) {
         return Err("待办响应被拒绝");
     }
     let mut tasks = Vec::new();
-    for task in parsed.tasks.unwrap_or_default() {
+    for task in parsed.tasks.ok_or("待办响应缺少列表")? {
         let Some(key) = task.key.filter(|key| !key.is_empty() && key.len() <= 64) else {
             continue;
         };
         let Some(count) = task.count.filter(|count| *count > 0) else {
             continue;
         };
-        let Some(title) = task.title.filter(|title| !title.trim().is_empty() && title.len() <= 80) else {
+        let Some(title) = task
+            .title
+            .filter(|title| !title.trim().is_empty() && title.len() <= 80)
+        else {
             continue;
         };
         let Some(href) = task.href.filter(|href| is_app_path(href)) else {
@@ -52,7 +63,7 @@ pub fn parse_tasks(body: &str) -> Result<Vec<TaskSnap>, &'static str> {
             href,
         });
     }
-    Ok(tasks)
+    Ok((parsed.scope, tasks))
 }
 
 pub fn notification_id(key: &str) -> i32 {

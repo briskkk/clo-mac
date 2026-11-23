@@ -13,7 +13,6 @@ pub const SESSION_HOOK: &str = r#"
   }
   const sameOrigin = (value) => {
     if (typeof value !== 'string' || value.length === 0) return false
-    if (value.startsWith('/')) return true
     try { return new URL(value, location.href).origin === location.origin } catch (error) { return false }
   }
   const accept = (token) => {
@@ -21,11 +20,20 @@ pub const SESSION_HOOK: &str = r#"
     return invoke('store_session_token', { token })
   }
   const watch = async (value, response) => {
-    if (!sameOrigin(value) || !response || typeof response.clone !== 'function') return
+    if (!sameOrigin(value) || !response || !response.ok || typeof response.clone !== 'function') return
     let path = value
     try { path = new URL(value, location.href).pathname } catch (error) { return }
     if (path === '/api/auth/logout') {
       await invoke('clear_session')
+      return
+    }
+    if (path === '/api/family/switch') {
+      try {
+        const data = await response.clone().json()
+        if (data?.ok === true && typeof data.familyId === 'string') {
+          await invoke('family_changed', { familyId: data.familyId })
+        }
+      } catch (error) {}
       return
     }
     if (path !== '/api/auth/login' && path !== '/api/auth/register') return

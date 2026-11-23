@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::money::{format_cny, Tone};
+use crate::money::format_cny;
 use crate::summary::SummaryGlance;
 use crate::tasks::TaskSnap;
 use crate::url_base::ServerPreset;
@@ -19,7 +19,9 @@ pub enum TaskSource {
 pub enum BarState {
     SignedOut,
     Syncing,
-    Unavailable,
+    Unavailable(TaskSource),
+    LoggingOut,
+    LogoutFailed,
     Ready {
         summary: SummaryGlance,
         tasks: TaskSource,
@@ -28,21 +30,7 @@ pub enum BarState {
     },
 }
 
-pub const STALE_NOTE: &str = "暂时没有读到新的今日盈亏";
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct StatusText {
-    pub title: String,
-    /// 有盈亏时给菜单栏标题着色。标题本身始终由系统绘制，不用自定义位图代替。
-    pub tone: Option<Tone>,
-}
-
-/// 菜单栏状态项上始终要有的文字。自定义位图不能单独占住状态项，否则绘失败或丢掉汉字时整项会消失。
-#[derive(Debug, Clone, PartialEq)]
-pub struct TrayLabel {
-    pub title: String,
-    pub tone: Option<Tone>,
-}
+pub const STALE_NOTE: &str = "摘要读取失败，正在自动重试";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct MenuEntry {
@@ -85,37 +73,22 @@ impl MenuEntry {
     }
 }
 
-pub fn tray_label(state: &BarState) -> TrayLabel {
-    let status = status_text(state);
-    let title = if status.title.trim().is_empty() {
-        "家庭财富终端".to_string()
-    } else {
-        status.title
-    };
-    TrayLabel {
-        title,
-        tone: status.tone,
-    }
-}
-
-pub fn status_text(state: &BarState) -> StatusText {
+pub fn tray_title(state: &BarState) -> String {
     match state {
-        BarState::SignedOut => StatusText {
-            title: "请登录".to_string(),
-            tone: None,
-        },
-        BarState::Syncing => StatusText {
-            title: "同步中".to_string(),
-            tone: None,
-        },
-        BarState::Unavailable => StatusText {
-            title: "暂无数据".to_string(),
-            tone: None,
-        },
-        BarState::Ready { summary, .. } => StatusText {
-            title: summary.pnl_text.clone(),
-            tone: Some(summary.tone),
-        },
+        BarState::SignedOut => "请登录".into(),
+        BarState::Syncing => "同步中".into(),
+        BarState::LoggingOut => "正在退出".into(),
+        BarState::LogoutFailed => "退出未完成".into(),
+        BarState::Unavailable(_) => "暂无数据".into(),
+        BarState::Ready { summary, stale, .. } => {
+            if *stale {
+                format!("旧 {}", summary.pnl_text)
+            } else if summary.day_pnl.is_none() {
+                "盈亏暂无".into()
+            } else {
+                format!("{}{}", summary.tray_prefix(), summary.pnl_text)
+            }
+        }
     }
 }
 
@@ -123,7 +96,9 @@ pub fn tooltip(state: &BarState) -> String {
     match state {
         BarState::SignedOut => "请登录。左键查看概览。".to_string(),
         BarState::Syncing => "正在读取服务器上的今日盈亏。".to_string(),
-        BarState::Unavailable => "暂时没有读到今日盈亏。".to_string(),
+        BarState::Unavailable(tasks) => format!("暂时没有读到财富摘要。\n{}", task_tooltip(tasks)),
+        BarState::LoggingOut => "正在退出登录。".into(),
+        BarState::LogoutFailed => "退出未完成。请检查网络后重试。".into(),
         BarState::Ready {
             summary,
             tasks,
@@ -132,20 +107,24 @@ pub fn tooltip(state: &BarState) -> String {
             let net = format_cny(summary.net_worth).unwrap_or_else(|| "—".to_string());
             let investable = format_cny(summary.investable).unwrap_or_else(|| "—".to_string());
             let todo = task_tooltip(tasks);
-            let stamp = summary
-                .updated_at
-                .as_ref()
-                .map(|stamp| format!("\n更新于 {stamp}"))
-                .unwrap_or_default();
-            let stale = if *stale {
-                format!("\n{STALE_NOTE}")
-            } else {
-                String::new()
-            };
-            format!(
-                "今日盈亏 {}（{}）\n净资产 {net}\n可投资 {investable}\n{todo}{stamp}{stale}",
-                summary.pnl_text, summary.pct_text
-            )
+            let mut lines = vec![
+                format!(
+                    "{} {}（{}）",
+                    summary.pnl_label(),
+                    summary.pnl_text,
+                    summary.pct_text
+                ),
+                format!("净资产 {net}"),
+                format!("可投资 {investable}"),
+                todo,
+                summary.valuation_note(),
+            ];
+            lines.extend(summary.quote_note());
+            lines.extend(summary.sync_note());
+            if *stale {
+                lines.push(STALE_NOTE.into());
+            }
+            lines.join("\n")
         }
     }
 }
@@ -153,7 +132,7 @@ pub fn tooltip(state: &BarState) -> String {
 fn task_tooltip(tasks: &TaskSource) -> String {
     match tasks {
         TaskSource::Engine(items) => {
-            let total: u32 = items.iter().map(|item| item.count).sum();
+            let total: u64 = items.iter().map(|item| u64::from(item.count)).sum();
             if total == 0 {
                 "待办 没有待处理事项".to_string()
             } else {
@@ -178,8 +157,15 @@ pub fn menu_entries(state: &BarState, preset: ServerPreset) -> Vec<MenuEntry> {
         BarState::Syncing => {
             entries.push(MenuEntry::item("info-state", "正在同步", false));
         }
-        BarState::Unavailable => {
-            entries.push(MenuEntry::item("info-state", "暂时没有读到今日盈亏", false));
+        BarState::Unavailable(tasks) => {
+            entries.push(MenuEntry::item("info-state", "暂时没有读到财富摘要", false));
+            add_task_entries(&mut entries, tasks);
+        }
+        BarState::LoggingOut => {
+            entries.push(MenuEntry::item("info-state", "正在退出登录", false));
+        }
+        BarState::LogoutFailed => {
+            entries.push(MenuEntry::item("info-state", "退出未完成，请重试", false));
         }
         BarState::Ready {
             summary,
@@ -190,7 +176,12 @@ pub fn menu_entries(state: &BarState, preset: ServerPreset) -> Vec<MenuEntry> {
             let investable = format_cny(summary.investable).unwrap_or_else(|| "—".to_string());
             entries.push(MenuEntry::item(
                 "info-pnl",
-                format!("今日盈亏 {}（{}）", summary.pnl_text, summary.pct_text),
+                format!(
+                    "{} {}（{}）",
+                    summary.pnl_label(),
+                    summary.pnl_text,
+                    summary.pct_text
+                ),
                 false,
             ));
             if *stale {
@@ -202,56 +193,28 @@ pub fn menu_entries(state: &BarState, preset: ServerPreset) -> Vec<MenuEntry> {
                 format!("可投资 {investable}"),
                 false,
             ));
-            if let Some(stamp) = &summary.updated_at {
-                entries.push(MenuEntry::item(
-                    "info-updated",
-                    format!("更新于 {stamp}"),
-                    false,
-                ));
+            entries.push(MenuEntry::item(
+                "info-valuation",
+                summary.valuation_note(),
+                false,
+            ));
+            for (id, note) in [
+                ("info-quote", summary.quote_note()),
+                ("info-sync", summary.sync_note()),
+            ] {
+                if let Some(note) = note {
+                    entries.push(MenuEntry::item(id, note, false));
+                }
             }
             entries.push(MenuEntry::sep());
-            match tasks {
-                TaskSource::Engine(items) if items.is_empty() => {
-                    entries.push(MenuEntry::item("info-tasks", "没有待处理事项", false));
-                }
-                TaskSource::Engine(items) => {
-                    for item in items {
-                        entries.push(MenuEntry::item(
-                            &format!("task:{}", item.key),
-                            item.title.clone(),
-                            true,
-                        ));
-                    }
-                }
-                TaskSource::FundFallback {
-                    pending_purchase_count,
-                } => {
-                    if *pending_purchase_count == 0 {
-                        entries.push(MenuEntry::item("info-tasks", "暂无待确认申购", false));
-                    } else {
-                        entries.push(MenuEntry::item(
-                            "task:FUND_CONFIRMATION",
-                            format!("{pending_purchase_count} 笔基金份额待确认"),
-                            true,
-                        ));
-                    }
-                    entries.push(MenuEntry::item(
-                        "info-fallback",
-                        "定投与账户对账待服务端更新后显示",
-                        false,
-                    ));
-                }
-                TaskSource::Unavailable => {
-                    entries.push(MenuEntry::item("info-tasks", "待办暂时无法读取", false));
-                }
-            }
+            add_task_entries(&mut entries, tasks);
         }
     }
     entries.push(MenuEntry::sep());
     entries.push(MenuEntry::item("open", "打开工作台", true));
     if matches!(
         state,
-        BarState::Ready { .. } | BarState::Unavailable | BarState::Syncing
+        BarState::Ready { .. } | BarState::Unavailable(_) | BarState::Syncing
     ) {
         entries.push(MenuEntry::item("refresh", "立即刷新", true));
     }
@@ -267,11 +230,49 @@ pub fn menu_entries(state: &BarState, preset: ServerPreset) -> Vec<MenuEntry> {
         preset == ServerPreset::Local,
     ));
     entries.push(MenuEntry::sep());
-    if !matches!(state, BarState::SignedOut) {
+    if !matches!(state, BarState::SignedOut | BarState::LoggingOut) {
         entries.push(MenuEntry::item("logout", "退出登录", true));
     }
     entries.push(MenuEntry::item("quit", "退出", true));
     entries
+}
+
+fn add_task_entries(entries: &mut Vec<MenuEntry>, tasks: &TaskSource) {
+    match tasks {
+        TaskSource::Engine(items) if items.is_empty() => {
+            entries.push(MenuEntry::item("info-tasks", "没有待处理事项", false));
+        }
+        TaskSource::Engine(items) => {
+            for item in items {
+                entries.push(MenuEntry::item(
+                    &format!("task:{}", item.key),
+                    item.title.clone(),
+                    true,
+                ));
+            }
+        }
+        TaskSource::FundFallback {
+            pending_purchase_count,
+        } => {
+            if *pending_purchase_count == 0 {
+                entries.push(MenuEntry::item("info-tasks", "暂无待确认申购", false));
+            } else {
+                entries.push(MenuEntry::item(
+                    "task:FUND_CONFIRMATION",
+                    format!("{pending_purchase_count} 笔基金份额待确认"),
+                    true,
+                ));
+            }
+            entries.push(MenuEntry::item(
+                "info-fallback",
+                "定投与账户对账待服务端更新后显示",
+                false,
+            ));
+        }
+        TaskSource::Unavailable => {
+            entries.push(MenuEntry::item("info-tasks", "待办暂时无法读取", false));
+        }
+    }
 }
 
 /// 第一次看到待办会提醒一次；之后只在新增或数量增加时提醒。读取失败不改基线。
@@ -329,13 +330,15 @@ mod tests {
 
     fn summary() -> SummaryGlance {
         SummaryGlance {
-            day_pnl: 12.0,
-            day_pct: 0.3,
+            day_pnl: Some(12.0),
+            day_pct: Some(0.3),
             net_worth: 100.0,
             investable: 80.0,
             updated_at: Some("15:04".to_string()),
             pending_purchase_count: Some(1),
-            tone: Tone::Up,
+            scope: None,
+            valuation: None,
+            tone: Some(Tone::Up),
             pnl_text: "+12.00".to_string(),
             pct_text: "+0.30%".to_string(),
         }
@@ -357,9 +360,7 @@ mod tests {
 
     #[test]
     fn signed_out_status_is_not_a_number() {
-        let text = status_text(&BarState::SignedOut);
-        assert_eq!(text.title, "请登录");
-        assert!(text.tone.is_none());
+        assert_eq!(tray_title(&BarState::SignedOut), "请登录");
         assert!(tooltip(&BarState::SignedOut).contains("请登录"));
         let labels: Vec<_> = menu_entries(&BarState::SignedOut, ServerPreset::Production)
             .into_iter()
@@ -380,7 +381,6 @@ mod tests {
             tasks: TaskSource::Engine(vec![task("FUND_CONFIRMATION", 2)]),
             stale: false,
         };
-        assert_eq!(status_text(&state).tone, Some(Tone::Up));
         let entries = menu_entries(&state, ServerPreset::Local);
         assert!(entries
             .iter()
@@ -451,29 +451,44 @@ mod tests {
 
     #[test]
     fn tray_title_stays_visible_for_login_and_pnl() {
-        let signed_out = tray_label(&BarState::SignedOut);
-        assert_eq!(signed_out.title, "请登录");
-        assert!(signed_out.tone.is_none());
-        assert!(signed_out.title.chars().any(|ch| !ch.is_ascii()));
+        let signed_out = tray_title(&BarState::SignedOut);
+        assert_eq!(signed_out, "请登录");
 
         let ready = BarState::Ready {
             summary: summary(),
             tasks: TaskSource::Unavailable,
             stale: false,
         };
-        let label = tray_label(&ready);
-        assert_eq!(label.title, "+12.00");
-        assert_eq!(label.tone, Some(Tone::Up));
-        assert!(!label.title.trim().is_empty());
+        assert_eq!(tray_title(&ready), "+12.00");
 
         for state in [
             BarState::SignedOut,
             BarState::Syncing,
-            BarState::Unavailable,
+            BarState::Unavailable(TaskSource::Unavailable),
             ready,
         ] {
-            assert!(!tray_label(&state).title.trim().is_empty());
+            assert!(!tray_title(&state).trim().is_empty());
         }
+    }
+
+    #[test]
+    fn incomplete_valuation_shows_only_the_amount_in_the_status_item() {
+        let summary = crate::parse_summary(
+            r#"{
+            "ok":true,
+            "scope":{"userId":"user","familyId":"family"},
+            "netWorth":{"netWorth":100,"investable":80,"dayPnl":-12345.67,"dayPct":-2.9},
+            "valuation":{"syncedAt":"2026-11-20T05:00:00Z","status":"PARTIAL","coveragePct":33.7}
+        }"#,
+        )
+        .unwrap();
+        let state = BarState::Ready {
+            summary,
+            tasks: TaskSource::Unavailable,
+            stale: false,
+        };
+        assert_eq!(tray_title(&state), "-12,345.67");
+        assert!(tooltip(&state).contains("估值不完整 · 行情覆盖 33.7%"));
     }
 
     #[test]
@@ -483,8 +498,7 @@ mod tests {
             tasks: TaskSource::Unavailable,
             stale: true,
         };
-        assert_eq!(status_text(&state).title, "+12.00");
-        assert_eq!(tray_label(&state).title, "+12.00");
+        assert_eq!(tray_title(&state), "旧 +12.00");
         let labels: Vec<_> = menu_entries(&state, ServerPreset::Production)
             .into_iter()
             .map(|entry| entry.label)

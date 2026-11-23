@@ -10,11 +10,11 @@ pub enum GlanceLine {
     PnlLabel(String),
     PnlAmount {
         text: String,
-        tone: Tone,
+        tone: Option<Tone>,
     },
     PnlPercent {
         text: String,
-        tone: Tone,
+        tone: Option<Tone>,
     },
     Metric {
         label: String,
@@ -44,9 +44,16 @@ pub fn glance_lines(state: &BarState) -> Vec<GlanceLine> {
             lines.push(GlanceLine::Status("同步中".to_string()));
             lines.push(GlanceLine::Note("正在读取服务器上的今日盈亏".to_string()));
         }
-        BarState::Unavailable => {
+        BarState::Unavailable(tasks) => {
             lines.push(GlanceLine::Status("暂无数据".to_string()));
-            lines.push(GlanceLine::Note("暂时没有读到今日盈亏".to_string()));
+            lines.push(GlanceLine::Note("暂时没有读到财富摘要".to_string()));
+            lines.push(GlanceLine::Section("待办".into()));
+            push_tasks(&mut lines, tasks);
+        }
+        BarState::LoggingOut => lines.push(GlanceLine::Status("正在退出登录".into())),
+        BarState::LogoutFailed => {
+            lines.push(GlanceLine::Status("退出未完成".into()));
+            lines.push(GlanceLine::Note("请检查网络后从菜单重试".into()));
         }
         BarState::Ready {
             summary,
@@ -56,7 +63,7 @@ pub fn glance_lines(state: &BarState) -> Vec<GlanceLine> {
             if *stale {
                 lines.push(GlanceLine::Note(crate::menu::STALE_NOTE.to_string()));
             }
-            lines.push(GlanceLine::PnlLabel("今日盈亏".to_string()));
+            lines.push(GlanceLine::PnlLabel(summary.pnl_label()));
             lines.push(GlanceLine::PnlAmount {
                 text: summary.pnl_text.clone(),
                 tone: summary.tone,
@@ -75,9 +82,9 @@ pub fn glance_lines(state: &BarState) -> Vec<GlanceLine> {
             });
             lines.push(GlanceLine::Section("待办".to_string()));
             push_tasks(&mut lines, tasks);
-            if let Some(stamp) = &summary.updated_at {
-                lines.push(GlanceLine::Note(format!("更新于 {stamp}")));
-            }
+            lines.push(GlanceLine::Note(summary.valuation_note()));
+            lines.extend(summary.quote_note().map(GlanceLine::Note));
+            lines.extend(summary.sync_note().map(GlanceLine::Note));
         }
     }
     lines.push(GlanceLine::Workbench {
@@ -132,13 +139,15 @@ mod tests {
 
     fn summary(day_pnl: f64, tone: Tone, pnl_text: &str) -> SummaryGlance {
         SummaryGlance {
-            day_pnl,
-            day_pct: if day_pnl < 0.0 { -0.4 } else { 0.3 },
+            day_pnl: Some(day_pnl),
+            day_pct: Some(if day_pnl < 0.0 { -0.4 } else { 0.3 }),
             net_worth: 100.0,
             investable: 80.0,
             updated_at: Some("15:04".to_string()),
             pending_purchase_count: None,
-            tone,
+            scope: None,
+            valuation: None,
+            tone: Some(tone),
             pnl_text: pnl_text.to_string(),
             pct_text: if day_pnl < 0.0 {
                 "-0.40%".to_string()
@@ -179,10 +188,14 @@ mod tests {
         );
         assert_no_figures(&lines);
         assert_no_figures(&glance_lines(&BarState::Syncing));
-        assert_no_figures(&glance_lines(&BarState::Unavailable));
-        assert!(glance_lines(&BarState::Unavailable)
-            .iter()
-            .any(|line| matches!(line, GlanceLine::Status(text) if text == "暂无数据")));
+        assert_no_figures(&glance_lines(&BarState::Unavailable(
+            TaskSource::Unavailable,
+        )));
+        assert!(
+            glance_lines(&BarState::Unavailable(TaskSource::Unavailable))
+                .iter()
+                .any(|line| matches!(line, GlanceLine::Status(text) if text == "暂无数据"))
+        );
     }
 
     #[test]
@@ -198,18 +211,18 @@ mod tests {
         ));
         assert!(matches!(
             &up[1],
-            GlanceLine::PnlAmount { text, tone } if text == "+12.00" && *tone == Tone::Up
+            GlanceLine::PnlAmount { text, tone } if text == "+12.00" && *tone == Some(Tone::Up)
         ));
         assert!(matches!(
             &up[2],
-            GlanceLine::PnlPercent { text, tone } if text == "+0.30%" && *tone == Tone::Up
+            GlanceLine::PnlPercent { text, tone } if text == "+0.30%" && *tone == Some(Tone::Up)
         ));
         assert!(up.iter().any(|line| matches!(line, GlanceLine::Metric { label, value } if label == "净资产" && value == "¥100.00")));
         assert!(up.iter().any(|line| matches!(line, GlanceLine::Metric { label, value } if label == "可投资资产" && value == "¥80.00")));
         assert!(up.iter().any(|line| matches!(line, GlanceLine::Todo { id, label, enabled: true } if id == "task:FUND_CONFIRMATION" && label == "2 笔基金份额待确认")));
         assert!(up
             .iter()
-            .any(|line| matches!(line, GlanceLine::Note(text) if text == "更新于 15:04")));
+            .any(|line| matches!(line, GlanceLine::Note(text) if text == "接口返回于 15:04")));
         assert!(matches!(
             up.last(),
             Some(GlanceLine::Workbench {
@@ -225,7 +238,7 @@ mod tests {
         });
         assert!(matches!(
             &down[1],
-            GlanceLine::PnlAmount { text, tone } if text == "-1.20" && *tone == Tone::Down
+            GlanceLine::PnlAmount { text, tone } if text == "-1.20" && *tone == Some(Tone::Down)
         ));
         assert!(down
             .iter()

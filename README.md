@@ -1,99 +1,93 @@
 # CLO Mac · 家庭财富终端
 
-本仓库是 CLO 的 macOS 客户端（家庭财富终端），也是这份桌面程序的独立源码。菜单栏里看今日盈亏，左键是原生概览，要看网页工作台再打开。账本、网页和 API 仍在 [compounding-life-os](https://github.com/briskkk/compounding-life-os)，不在本仓库。Linux 上不能打出可运行的 `.app`，下面的步骤需要在 Mac 上、本仓库根目录执行。
+CLO 的 macOS 菜单栏客户端。屏幕右上方显示组合盈亏，涨红跌绿，点一下查看净资产、可投资资产、估值状态与待办。账本、网页工作台和 API 由 [CLO WEB](https://github.com/briskkk/compounding-life-os) 提供。
 
-## 它做什么
+[本机安装](#本机安装) · [日常使用](#日常使用) · [本地开发](#本地开发) · [连接本地或自托管服务](#连接本地或自托管服务)
 
-- 菜单栏用系统标题显示今日盈亏，旁边留着模板图标。涨为红、跌为绿。标题不会被一张自定义位图替换掉，避免状态项缩没。悬停和右键菜单显示净资产、可投资资产和待办。
-- 左键打开菜单栏上的原生概览，不打开网页。概览用简体中文显示今日盈亏（红涨绿跌）、净资产、可投资资产和待办。要看账本细节时，用概览或右键菜单里的「打开工作台」。工作台仍是 `https://www.huayanpei.com` 的网页，不是另一套页面。
-- 未登录时菜单栏和概览只显示「请登录」，不显示数字。`401` 是未登录。生产上没有会话、只读 Key 也没配置时，接口会回 `503`，正文是 `PORTFOLIO_API_KEY not configured`，这时同样显示「请登录」。其它 `503` 不退出登录：还留着上一笔数字就继续显示，并标明暂时没有读到新的；没有上一笔才显示「暂无数据」。客户端不使用全局只读 Key。登录页就是网站自己的登录页，从「打开工作台」进去。
-- 有待办时发系统通知。第一次看到会提醒一次；之后只在出现新待办或数量增加时再提醒。点通知会打开对应页面。
-- 自动刷新看交易时段。A 股、港股或美股至少有一个在常规交易时段时，每 60 秒刷新一次；三个市场都休市（含午休）后改为 15 分钟，下一档开市如果更近会提前醒来。钟点按 Asia/Shanghai 显示。A 股和港股用这个时区；美股用纽约时间，含夏令时，不含交易所节假日。右键菜单里的「立即刷新」由人触发，不受这个间隔限制。
+## 本机安装
 
-```
-Mac 菜单栏 / 窗口
-    |  HTTPS
-    v
-https://www.huayanpei.com/api/*
-    |
-    v
-同一套引擎和数据库（compounding-life-os）
-```
+### 1. 准备环境并获取源码
 
-## 用哪些接口
-
-这些接口由 [compounding-life-os](https://github.com/briskkk/compounding-life-os) 提供。本仓库只调用它们。
-
-| 用途 | 接口 | 说明 |
-| --- | --- | --- |
-| 今日盈亏、净资产、可投资 | `GET /api/mobile/summary` | 生产环境已有。客户端只展示 `netWorth.dayPnl`、`dayPct`、`netWorth`、`investable` |
-| 三类待办 | `GET /api/desktop/tasks` | 只读。返回总览引擎 `buildOverviewTasks` 的结果 |
-| 登录 | `POST /api/auth/login` | 网页用 cookie，菜单栏用返回的 Bearer token |
-| 登出 | `POST /api/auth/logout` | 网页登出时菜单栏一并清除钥匙串 |
-
-待办对应的页面：
-
-- 基金份额待确认 → `/fund-confirmations`
-- 定投节点待核对 → `/investment-plans`
-- 账户待对账 → `/reconciliation`
-
-## 生产部署
-
-菜单栏盈亏和「基金份额待确认」可以连当前的 https://www.huayanpei.com。定投节点和账户对账要等 `GET /api/desktop/tasks` 部署到生产后才会出现。该路由在网页仓库 [compounding-life-os](https://github.com/briskkk/compounding-life-os)。在那之前，菜单会写明这两类待办还不能从服务器读到，不会把它们显示成 0。
-
-这个接口不写账本，也不改部署脚本。上线时在 compounding-life-os 按现有方式发布包含该路由的 Next.js 版本即可。
-
-## 在 Mac 上运行
-
-需要：
-
-- macOS 12 或更新版本
-- Xcode 命令行工具：`xcode-select --install`
-- Rust 1.90 或更新版本：<https://rustup.rs>
-- Node.js 22
-
-在本仓库根目录执行：
+需要 macOS 12 或更新版本、Xcode Command Line Tools、[Rust](https://rustup.rs/) 1.90 或更新版本、[Node.js](https://nodejs.org/) 22 或 24。没有安装 Command Line Tools 时，先运行 `xcode-select --install`。构建出来的 `.app` 使用当前 Mac 的架构。
 
 ```bash
-npm install
-npm test
-npm run dev
-```
-
-`npm test` 只跑与界面无关的解析、提醒规则和刷新节奏。`npm run dev` 要在 macOS 上、本仓库根目录执行。它会构建调试包 `src-tauri/target/debug/bundle/macos/家庭财富终端.app` 并打开这个 `.app`，不会直接运行 `target/debug/family-wealth-terminal`。
-
-已经在跑的未签名 `.app` 不会自己换成新逻辑。菜单栏左键要变成概览、刷新要跟着交易时段走，需要在本机重新构建，退出旧进程后再打开新的 `.app`。旧进程可能仍是以前写死的间隔，包括更早的 15 分钟一轮。
-
-那个裸二进制没有 `Info.plist`，`CFBundleIdentifier` 是空的。macOS 这时只在屏幕左上角显示「家庭财富终端」应用菜单，菜单栏右侧不会出现「请登录」或当日盈亏。调试包和 `npm run build` 的发行包使用同一个 `CFBundleIdentifier`：`com.huayanpei.family-wealth`。发行包正在运行时要先退出，再执行 `npm run dev`，否则相同的 bundle id 会让新实例交给已经打开的发行包。
-
-开发用静态页监听 `127.0.0.1:31420`。这个端口仍被占用时，换一个再启动：
-
-```bash
-CLO_DEV_PORT=31421 npm run dev
-```
-
-本机网页在 [compounding-life-os](https://github.com/briskkk/compounding-life-os) 另开一个终端执行 `npm run dev`（端口 3000）后，在菜单栏里选择「本机开发 localhost:3000」，或在本仓库启动时指定：
-
-```bash
-CLO_BASE_URL=http://localhost:3000 npm run dev
-```
-
-明文 HTTP 只接受 `localhost`、`127.0.0.1` 和 `::1`。公网 IP 不能作为服务器地址，请使用域名。
-
-登录态记在系统钥匙串（服务名 `com.huayanpei.family-wealth`）。配置文件只保存服务器地址和上次已经提醒过的待办数量，路径由系统应用支持目录决定，文件名是 `config.json`。
-
-## 打一个本地 .app
-
-在本仓库根目录执行：
-
-```bash
+git clone https://github.com/briskkk/clo-mac.git
+cd clo-mac
+npm ci
 npm run build
 ```
 
-产物在 `src-tauri/target/release/bundle/macos/家庭财富终端.app`。这个包没有签名，也没有公证，只适合自己的 Mac。不需要登录 App Store。
+构建包位于 `src-tauri/target/release/bundle/macos/家庭财富终端.app`。日常使用推荐安装到个人应用目录 `~/Applications`，这样 Finder 和 Spotlight 都有固定的启动位置。
 
-换一台自建 HTTPS 域名时，把该域名加进 `src-tauri/capabilities/remote-session.json` 的 `remote.urls` 再重新构建。否则网页可以打开，但菜单栏收不到登录令牌。当前允许的地址是 `https://www.huayanpei.com`、`https://huayanpei.com`、`http://localhost:3000` 和 `http://127.0.0.1:3000`。
+### 2. 安装并启动
 
-## 安全
+如果已有版本在运行，先在菜单栏金额上右键，选择底部的「退出」。在仓库根目录运行以下命令。它会复制构建包、做本机临时签名、备份旧版并在后台启动新版。
 
-客户端不记录邮箱、密码或令牌。登录钩子只转发登录接口已经返回的 token。远程网页不能调用文件、壳或其它系统接口。
+```bash
+(
+  set -e
+  CLO_SOURCE="src-tauri/target/release/bundle/macos/家庭财富终端.app"
+  CLO_APP_DIR="$HOME/Applications"
+  CLO_INSTALLED="$CLO_APP_DIR/家庭财富终端.app"
+  mkdir -p "$CLO_APP_DIR"
+
+  CLO_STAGE_DIR="$(mktemp -d "$CLO_APP_DIR/.clo-stage.XXXXXX")"
+  CLO_STAGED="$CLO_STAGE_DIR/家庭财富终端.app"
+  ditto "$CLO_SOURCE" "$CLO_STAGED"
+  codesign --force --sign - "$CLO_STAGED"
+  codesign --verify --strict "$CLO_STAGED"
+
+  if [ -e "$CLO_INSTALLED" ]; then
+    mkdir -p "$CLO_APP_DIR/.clo-backups.noindex"
+    CLO_BACKUP="$(mktemp -d "$CLO_APP_DIR/.clo-backups.noindex/previous.XXXXXX")"
+    mv "$CLO_INSTALLED" "$CLO_BACKUP/"
+    printf '旧版本备份在 %s\n' "$CLO_BACKUP"
+  fi
+
+  mv "$CLO_STAGED" "$CLO_INSTALLED"
+  rmdir "$CLO_STAGE_DIR"
+  open -g "$CLO_INSTALLED"
+)
+```
+
+以后可以在 Finder 按 `⌘⇧G` 输入 `~/Applications`，双击「家庭财富终端」，或运行 `open -g "$HOME/Applications/家庭财富终端.app"`。升级时在仓库里先运行 `git pull --ff-only`，再运行 `npm ci`、`npm run build` 并重复安装步骤。安装成功后，可在 Finder 将仓库里的构建包移到废纸篓，避免 Spotlight 显示多个同名应用。
+
+本机临时签名适用于在自己 Mac 上从源码构建并安装。公开分发需要另外处理 Developer ID 签名与公证。
+
+## 日常使用
+
+1. 在屏幕右上角找到「请登录」或盈亏金额。默认使用 [CLO WEB 正式服务](https://www.huayanpei.com)，直接使用现有 CLO 账号即可。
+2. 左键打开概览，点「打开工作台」进入网页登录。登录后，菜单栏会开始显示盈亏。选择「打开工作台」也可以查看账本和处理待办。
+3. 右键可以「立即刷新」、切换正式服务器和本机服务，或退出登录。暂时不用时，选择「退出」即可关闭应用。
+
+A 股、港股、美股任一市场处于常规交易时段时，客户端每 60 秒拉取一次摘要。三个市场都休市时，每 15 分钟拉取一次，临近开盘会提前拉取。交易时段按工作日计算，包含美股夏令时调整。摘要读取失败时，菜单栏显示上一次结果并标「旧」，按 5 秒、15 秒、30 秒、之后 60 秒的间隔重试。成功后恢复正常刷新节奏。实际行情时间和同步时间可以在概览中分别查看。
+
+## 本地开发
+
+在仓库根目录运行。调试包与安装版使用相同的应用标识，先退出已运行的安装版。
+
+```bash
+npm ci
+npm test
+cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
+npm run dev
+```
+
+开发脚本构建并打开 `src-tauri/target/debug/bundle/macos/家庭财富终端.app`。修改 Rust 源码后会重新构建，按 `Ctrl+C` 停止调试。通过 `.app` 启动可以使用 macOS 菜单栏功能。开发脚本的静态页面默认用 `127.0.0.1:31420`，端口冲突时运行 `CLO_DEV_PORT=31421 npm run dev`。
+
+## 连接本地或自托管服务
+
+- **本机开发服务**。在另一个终端按 [CLO WEB 快速开始](https://github.com/briskkk/compounding-life-os#快速开始)启动 Web 服务，地址为 `http://localhost:3000`。正式安装版可在菜单栏右键选「本机开发 localhost:3000」，调试版也可用 `CLO_BASE_URL=http://localhost:3000 npm run dev` 启动。切换服务器后，需要使用该服务器的账号登录。
+- **自托管 HTTPS 服务**。按 [CLO WEB 部署指南](https://github.com/briskkk/compounding-life-os/blob/main/DEPLOY-TENCENT-CLOUD.md)部署后，把你的 HTTPS 域名加入 [桌面会话白名单](src-tauri/capabilities/remote-session.json)的 `remote.urls`，然后重新构建并安装。先退出已运行的客户端，再运行 `open -g --env CLO_BASE_URL=https://clo.example.com "$HOME/Applications/家庭财富终端.app"`。将示例域名替换为你的地址。使用域名和有效 HTTPS 证书。
+- **兼容旧服务端**。桌面摘要接口尚未部署时，客户端会尝试读取移动端摘要，并显示「估值状态未提供」。升级 CLO WEB 后可使用完整的桌面估值和待办信息。
+
+登录态按服务器地址保存在系统钥匙串。应用配置目录中的 `config.json` 保存服务器地址及各家庭最近的待办提醒基线。
+
+## 服务端接口
+
+| 用途 | 接口 |
+| --- | --- |
+| 盈亏、资产与估值证据 | `GET /api/desktop/glance`，旧服务端兼容 `/api/mobile/summary` |
+| 基金确认、定投核对和账户对账待办 | `GET /api/desktop/tasks` |
+| 登录与登出 | `POST /api/auth/login`、`POST /api/auth/logout` |
+| 切换家庭 | `POST /api/family/switch` |

@@ -19,7 +19,7 @@ mod mac {
 
     use cocoa::base::{id, nil, YES};
     use cocoa::foundation::{NSPoint, NSRect, NSSize, NSString};
-    use glance_core::{glance_lines, tone_rgba, GlanceLine, Tone};
+    use glance_core::{glance_lines, tone_rgba, GlanceLine};
     use objc::declare::ClassDecl;
     use objc::runtime::{Object, Sel, BOOL};
     use objc::{class, msg_send, sel, sel_impl, Encode};
@@ -63,7 +63,7 @@ mod mac {
         }
     }
 
-    pub fn on_left_mouse_up(app: &AppHandle) {
+    pub fn on_left_mouse_up(app: &AppHandle, button: id) {
         if SUPPRESS.swap(false, Ordering::SeqCst) {
             return;
         }
@@ -71,7 +71,7 @@ mod mac {
             hide();
             return;
         }
-        present(app);
+        present(app, button);
     }
 
     pub fn hide() {
@@ -104,14 +104,19 @@ mod mac {
         });
     }
 
-    fn present(app: &AppHandle) {
+    fn present(app: &AppHandle, view: id) {
         *APP.lock().unwrap_or_else(|err| err.into_inner()) = Some(app.clone());
-        let _ = ensure_popover();
-        rebuild(app);
-        let view = unsafe { capture_status_view() };
         if view.is_null() {
             return;
         }
+        unsafe {
+            let popover = ensure_popover();
+            let anchor_appearance: id = msg_send![view, effectiveAppearance];
+            let palette = macos::palette_appearance(macos::appearance_kind(anchor_appearance));
+            let _: () = msg_send![popover, setAppearance: palette];
+        }
+        rebuild(app);
+        let _: id = unsafe { msg_send![view, retain] };
         let generation = next_generation();
         let ctx = Box::into_raw(Box::new(ShowLater { generation, view }));
         unsafe {
@@ -126,8 +131,9 @@ mod mac {
             return;
         }
         let lines = current_lines(app);
-        let appearance = macos::appearance();
-        let (view, width, height) = unsafe { build_content(&lines, appearance) };
+        let native_appearance: id = unsafe { msg_send![popover, appearance] };
+        let appearance = unsafe { macos::appearance_kind(native_appearance) };
+        let (view, width, height) = unsafe { build_content(&lines, appearance, native_appearance) };
         if view.is_null() {
             return;
         }
@@ -255,7 +261,6 @@ mod mac {
             return;
         }
         unsafe {
-            macos::activate();
             let bounds: NSRect = msg_send![view, bounds];
             let window: id = msg_send![view, window];
             if !window.is_null() {
@@ -266,24 +271,6 @@ mod mac {
             VISIBLE.store(is_shown != 0, Ordering::SeqCst);
         }
         release_view(view);
-    }
-
-    unsafe fn capture_status_view() -> id {
-        let app: id = msg_send![class!(NSApplication), sharedApplication];
-        let event: id = msg_send![app, currentEvent];
-        if event.is_null() {
-            return nil;
-        }
-        let window: id = msg_send![event, window];
-        if window.is_null() {
-            return nil;
-        }
-        let view: id = msg_send![window, contentView];
-        if view.is_null() {
-            return nil;
-        }
-        let _: id = msg_send![view, retain];
-        view
     }
 
     struct ClickInfo {
@@ -353,6 +340,7 @@ mod mac {
     unsafe fn build_content(
         lines: &[GlanceLine],
         appearance: glance_core::Appearance,
+        native_appearance: id,
     ) -> (id, f64, f64) {
         let pool: id = msg_send![class!(NSAutoreleasePool), new];
         let heights: Vec<f64> = lines.iter().map(line_height).collect();
@@ -360,6 +348,7 @@ mod mac {
         let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(WIDTH, height));
         let view: id = msg_send![class!(NSView), alloc];
         let view: id = msg_send![view, initWithFrame: frame];
+        let _: () = msg_send![view, setAppearance: native_appearance];
         let primary: id = msg_send![class!(NSColor), labelColor];
         let secondary: id = msg_send![class!(NSColor), secondaryLabelColor];
         let inner = WIDTH - PAD * 2.0;
@@ -418,7 +407,9 @@ mod mac {
                     NSRect::new(NSPoint::new(PAD, bottom), NSSize::new(inner, 30.0)),
                     26.0,
                     WEIGHT_SEMIBOLD,
-                    tone_color(*tone, appearance),
+                    tone.map_or(secondary, |tone| {
+                        macos::srgb_color(tone_rgba(tone, appearance))
+                    }),
                     ALIGN_LEFT,
                 );
             }
@@ -429,7 +420,9 @@ mod mac {
                     NSRect::new(NSPoint::new(PAD, bottom), NSSize::new(inner, 18.0)),
                     13.0,
                     WEIGHT_REGULAR,
-                    tone_color(*tone, appearance),
+                    tone.map_or(secondary, |tone| {
+                        macos::srgb_color(tone_rgba(tone, appearance))
+                    }),
                     ALIGN_LEFT,
                 );
             }
@@ -546,24 +539,10 @@ mod mac {
         let _: () = msg_send![button, setFrame: frame];
         let _: () = msg_send![parent, addSubview: button];
     }
-
-    unsafe fn tone_color(tone: Tone, appearance: glance_core::Appearance) -> id {
-        let [red, green, blue, alpha] = tone_rgba(tone, appearance);
-        msg_send![class!(NSColor), colorWithCalibratedRed: f64::from(red) / 255.0 green: f64::from(green) / 255.0 blue: f64::from(blue) / 255.0 alpha: f64::from(alpha) / 255.0]
-    }
 }
 
 #[cfg(target_os = "macos")]
 pub use mac::{hide, on_left_mouse_down, on_left_mouse_up, refresh};
 
 #[cfg(not(target_os = "macos"))]
-pub fn on_left_mouse_down() {}
-
-#[cfg(not(target_os = "macos"))]
-pub fn on_left_mouse_up(_app: &tauri::AppHandle) {}
-
-#[cfg(not(target_os = "macos"))]
 pub fn hide() {}
-
-#[cfg(not(target_os = "macos"))]
-pub fn refresh(_app: &tauri::AppHandle) {}

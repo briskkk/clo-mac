@@ -16,16 +16,16 @@ pub use glance::{glance_lines, GlanceLine};
 pub use hook::SESSION_HOOK;
 pub use icon::{render_status, tone_rgba, Appearance, RgbaImage};
 pub use menu::{
-    baseline_after, menu_entries, notifications_due, status_text, tooltip, tray_label, BarState,
-    MenuEntry, StatusText, TaskSource, TrayLabel, STALE_NOTE,
+    baseline_after, menu_entries, notifications_due, tooltip, tray_title, BarState, MenuEntry,
+    TaskSource, STALE_NOTE,
 };
 pub use money::{format_cny, format_percent, format_signed_amount, Tone};
 pub use schedule::{
     automatic_poll_delay, automatic_poll_delay_now, format_display_time,
     markets_in_regular_session, CLOSED_POLL_INTERVAL, DISPLAY_TIMEZONE, SESSION_POLL_INTERVAL,
 };
-pub use summary::{parse_summary, SummaryGlance};
-pub use tasks::{notification_id, parse_tasks, TaskSnap};
+pub use summary::{parse_summary, HouseholdScope, SummaryGlance};
+pub use tasks::{notification_id, parse_task_response, parse_tasks, TaskSnap};
 pub use url_base::{
     normalize_base_url, page_url, preset_of, ServerPreset, UrlError, DEFAULT_BASE_URL,
     LOCAL_BASE_URL,

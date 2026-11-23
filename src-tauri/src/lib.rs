@@ -2,38 +2,43 @@ mod macos;
 mod panel;
 mod poll;
 mod secret;
+mod session;
 mod tray;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use glance_core::{
-    accept_session_token, page_url, BarState, TaskSnap, DEFAULT_BASE_URL, LOCAL_BASE_URL,
-};
+use glance_core::{page_url, BarState, HouseholdScope, TaskSnap, DEFAULT_BASE_URL, LOCAL_BASE_URL};
 use serde::{Deserialize, Serialize};
+use session::SessionState;
 use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_notification::NotificationExt;
-use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
+use tokio::sync::mpsc::{channel, Sender};
 
 struct AppState {
     http: reqwest::Client,
-    base_url: Mutex<String>,
-    token: Mutex<Option<String>>,
-    baseline: Mutex<Option<Vec<TaskSnap>>>,
+    session: Mutex<SessionState>,
+    baselines: Mutex<Vec<ReminderBaseline>>,
     bar: Mutex<BarState>,
-    generation: Mutex<u64>,
-    poll_tx: UnboundedSender<()>,
+    poll_tx: Sender<()>,
 }
 
 #[derive(Serialize, Deserialize)]
 struct ConfigFile {
     base_url: String,
     #[serde(default)]
-    baseline: Option<Vec<TaskSnap>>,
+    baselines: Vec<ReminderBaseline>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct ReminderBaseline {
+    base_url: String,
+    scope: HouseholdScope,
+    tasks: Vec<TaskSnap>,
 }
 
 pub fn run() {
-    let (poll_tx, poll_rx) = unbounded_channel();
+    let (poll_tx, poll_rx) = channel(1);
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main(app);
@@ -41,27 +46,25 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .manage(AppState {
             http: reqwest::Client::builder()
-                .user_agent("FamilyWealthTerminal/0.1")
+                .user_agent(concat!("FamilyWealthTerminal/", env!("CARGO_PKG_VERSION")))
+                .redirect(reqwest::redirect::Policy::none())
                 .timeout(std::time::Duration::from_secs(20))
                 .build()
                 .expect("http client"),
-            base_url: Mutex::new(DEFAULT_BASE_URL.to_string()),
-            token: Mutex::new(None),
-            baseline: Mutex::new(None),
+            session: Mutex::new(SessionState::new()),
+            baselines: Mutex::new(Vec::new()),
             bar: Mutex::new(BarState::SignedOut),
-            generation: Mutex::new(0),
             poll_tx,
         })
-        .invoke_handler(tauri::generate_handler![store_session_token, clear_session])
+        .invoke_handler(tauri::generate_handler![
+            session::store_session_token,
+            session::clear_session,
+            session::family_changed
+        ])
         .setup(move |app| {
             let handle = app.handle().clone();
             load_startup(&handle);
-            let base = handle
-                .state::<AppState>()
-                .base_url
-                .lock()
-                .unwrap_or_else(|err| err.into_inner())
-                .clone();
+            let base = session::current_base(&handle);
             let start = page_url(&base, "/").unwrap_or_else(|_| format!("{DEFAULT_BASE_URL}/"));
             let url = url::Url::parse(&start).expect("base url");
             let window = WebviewWindowBuilder::new(&handle, "main", WebviewUrl::External(url))
@@ -86,19 +89,39 @@ pub fn run() {
             tray::create(&handle)?;
             tray::apply(&handle);
             let notify_handle = handle.clone();
-            handle.notification().on_action(move |action| {
+            let _ = handle.notification().on_action(move |action| {
                 if action.action_id() != "tap" {
                     return;
                 }
-                let href = action.notification().and_then(|notification| {
-                    notification
-                        .extra()
-                        .get("href")
-                        .and_then(|value| value.as_str())
-                        .map(str::to_string)
-                });
-                if let Some(href) = href {
-                    open_path(&notify_handle, &href);
+                let Some(notification) = action.notification() else {
+                    return;
+                };
+                let extra = notification.extra();
+                let Some(href) = extra.get("href").and_then(|value| value.as_str()) else {
+                    return;
+                };
+                let state = notify_handle.state::<AppState>();
+                let session = state.session.lock().unwrap_or_else(|err| err.into_inner());
+                let base = extra.get("base").and_then(|value| value.as_str());
+                let scope = extra
+                    .get("scope")
+                    .and_then(|value| serde_json::from_value::<HouseholdScope>(value.clone()).ok());
+                let same_scope = match (&scope, &session.scope) {
+                    (Some(sent), Some(current)) => sent == current,
+                    (None, None) => {
+                        extra.get("generation").and_then(|value| value.as_u64())
+                            == Some(session.generation)
+                    }
+                    _ => false,
+                };
+                let matches = session.token.is_some()
+                    && base == Some(&session.base_url)
+                    && !session.logging_out
+                    && !session.logout_failed
+                    && same_scope;
+                drop(session);
+                if matches {
+                    open_path(&notify_handle, href);
                 }
             });
             poll::spawn_poll(handle, poll_rx);
@@ -125,56 +148,22 @@ fn load_startup(app: &AppHandle) {
         })
         .unwrap_or_else(|| DEFAULT_BASE_URL.to_string());
     let state = app.state::<AppState>();
-    *state.base_url.lock().unwrap_or_else(|err| err.into_inner()) = base;
+    let mut session = state.session.lock().unwrap_or_else(|err| err.into_inner());
+    let token = secret::load_token(&base);
+    session.base_url = base;
     if let Some(config) = saved {
-        *state.baseline.lock().unwrap_or_else(|err| err.into_inner()) = config.baseline;
+        *state
+            .baselines
+            .lock()
+            .unwrap_or_else(|err| err.into_inner()) = config.baselines;
     }
-    let token = secret::load_token();
-    *state.bar.lock().unwrap_or_else(|err| err.into_inner()) = if token.is_some() {
-        BarState::Syncing
-    } else {
-        BarState::SignedOut
-    };
-    *state.token.lock().unwrap_or_else(|err| err.into_inner()) = token;
+    if token.is_some() {
+        *state.bar.lock().unwrap_or_else(|err| err.into_inner()) = BarState::Syncing;
+    }
+    session.token = token;
+    drop(session);
     #[cfg(target_os = "macos")]
     let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-}
-
-#[tauri::command]
-fn store_session_token(app: AppHandle, token: String) {
-    let Ok(token) = accept_session_token(&token) else {
-        return;
-    };
-    secret::save_token(&token);
-    let state = app.state::<AppState>();
-    *state.token.lock().unwrap_or_else(|err| err.into_inner()) = Some(token);
-    *state.bar.lock().unwrap_or_else(|err| err.into_inner()) = BarState::Syncing;
-    bump(&app);
-    tray::apply(&app);
-    let _ = state.poll_tx.send(());
-}
-
-#[tauri::command]
-fn clear_session(app: AppHandle) {
-    clear_session_state(&app);
-}
-
-pub fn clear_session_state(app: &AppHandle) {
-    secret::clear_token();
-    let state = app.state::<AppState>();
-    *state.token.lock().unwrap_or_else(|err| err.into_inner()) = None;
-    *state.bar.lock().unwrap_or_else(|err| err.into_inner()) = BarState::SignedOut;
-    bump(app);
-    tray::apply(app);
-}
-
-fn bump(app: &AppHandle) {
-    let state = app.state::<AppState>();
-    let mut generation = state
-        .generation
-        .lock()
-        .unwrap_or_else(|err| err.into_inner());
-    *generation = generation.wrapping_add(1);
 }
 
 pub fn show_main(app: &AppHandle) {
@@ -193,14 +182,11 @@ pub fn handle_menu(app: &AppHandle, id: &str) {
     match id {
         "open" => show_main(app),
         "refresh" => {
-            let _ = app.state::<AppState>().poll_tx.send(());
+            let _ = app.state::<AppState>().poll_tx.try_send(());
         }
-        "server-prod" => switch_server(app, DEFAULT_BASE_URL),
-        "server-local" => switch_server(app, LOCAL_BASE_URL),
-        "logout" => {
-            clear_session_state(app);
-            open_path(app, "/");
-        }
+        "server-prod" => session::switch_server(app, DEFAULT_BASE_URL),
+        "server-local" => session::switch_server(app, LOCAL_BASE_URL),
+        "logout" => session::logout(app),
         "quit" => app.exit(0),
         id if id.starts_with("task:") => {
             let key = &id["task:".len()..];
@@ -219,8 +205,9 @@ fn task_href(app: &AppHandle, key: &str) -> Option<String> {
         .lock()
         .unwrap_or_else(|err| err.into_inner())
         .clone();
-    let BarState::Ready { tasks, .. } = bar else {
-        return None;
+    let tasks = match bar {
+        BarState::Ready { tasks, .. } | BarState::Unavailable(tasks) => tasks,
+        _ => return None,
     };
     let snaps = match tasks {
         glance_core::TaskSource::Engine(items) => items,
@@ -238,12 +225,7 @@ fn task_href(app: &AppHandle, key: &str) -> Option<String> {
 }
 
 fn open_path(app: &AppHandle, path: &str) {
-    let base = app
-        .state::<AppState>()
-        .base_url
-        .lock()
-        .unwrap_or_else(|err| err.into_inner())
-        .clone();
+    let base = session::current_base(app);
     let Ok(target) = page_url(&base, path) else {
         return;
     };
@@ -256,40 +238,13 @@ fn open_path(app: &AppHandle, path: &str) {
     show_main(app);
 }
 
-fn switch_server(app: &AppHandle, base: &str) {
-    let Ok(base) = glance_core::normalize_base_url(base) else {
-        return;
-    };
-    {
-        let state = app.state::<AppState>();
-        let current = state
-            .base_url
-            .lock()
-            .unwrap_or_else(|err| err.into_inner())
-            .clone();
-        if current == base {
-            show_main(app);
-            return;
-        }
-        *state.base_url.lock().unwrap_or_else(|err| err.into_inner()) = base.clone();
-        *state.baseline.lock().unwrap_or_else(|err| err.into_inner()) = None;
-    }
-    save_config(app);
-    clear_session_state(app);
-    open_path(app, "/");
-}
-
 pub fn save_config(app: &AppHandle) {
     let Some(path) = config_path(app) else { return };
     let state = app.state::<AppState>();
     let config = ConfigFile {
-        base_url: state
-            .base_url
-            .lock()
-            .unwrap_or_else(|err| err.into_inner())
-            .clone(),
-        baseline: state
-            .baseline
+        base_url: session::current_base(app),
+        baselines: state
+            .baselines
             .lock()
             .unwrap_or_else(|err| err.into_inner())
             .clone(),
@@ -298,7 +253,10 @@ pub fn save_config(app: &AppHandle) {
         let _ = std::fs::create_dir_all(parent);
     }
     if let Ok(body) = serde_json::to_string_pretty(&config) {
-        let _ = std::fs::write(path, body);
+        let temp = path.with_extension("tmp");
+        if std::fs::write(&temp, body).is_ok() {
+            let _ = std::fs::rename(temp, path);
+        }
     }
 }
 

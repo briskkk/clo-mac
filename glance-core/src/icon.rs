@@ -16,10 +16,10 @@ pub struct RgbaImage {
 /// 涨红跌绿。菜单栏图标和原生概览用同一组颜色。
 pub fn tone_rgba(tone: Tone, appearance: Appearance) -> [u8; 4] {
     match (appearance, tone) {
-        (Appearance::Light, Tone::Up) => [0x98, 0x2c, 0x26, 0xff],
-        (Appearance::Light, Tone::Down) => [0x16, 0x61, 0x53, 0xff],
-        (Appearance::Dark, Tone::Up) => [0xff, 0xa1, 0x84, 0xff],
-        (Appearance::Dark, Tone::Down) => [0x8e, 0xd7, 0xab, 0xff],
+        (Appearance::Light, Tone::Up) => [0xb8, 0x20, 0x3f, 0xff],
+        (Appearance::Light, Tone::Down) => [0x00, 0x73, 0x4b, 0xff],
+        (Appearance::Dark, Tone::Up) => [0xff, 0xd0, 0xd7, 0xff],
+        (Appearance::Dark, Tone::Down) => [0x65, 0xff, 0xd0, 0xff],
     }
 }
 
@@ -121,12 +121,14 @@ mod tests {
     fn positive_is_red_and_negative_is_green() {
         let up = render_status("+1", Tone::Up, Appearance::Light);
         let down = render_status("-2", Tone::Down, Appearance::Light);
-        assert!(has_color(&up, [0x98, 0x2c, 0x26, 0xff]));
-        assert!(!has_color(&up, [0x16, 0x61, 0x53, 0xff]));
-        assert!(has_color(&down, [0x16, 0x61, 0x53, 0xff]));
-        assert!(!has_color(&down, [0x98, 0x2c, 0x26, 0xff]));
+        assert!(has_color(&up, [0xb8, 0x20, 0x3f, 0xff]));
+        assert!(!has_color(&up, [0x00, 0x73, 0x4b, 0xff]));
+        assert!(has_color(&down, [0x00, 0x73, 0x4b, 0xff]));
+        assert!(!has_color(&down, [0xb8, 0x20, 0x3f, 0xff]));
         let dark = render_status("+1", Tone::Up, Appearance::Dark);
-        assert!(has_color(&dark, [0xff, 0xa1, 0x84, 0xff]));
+        assert!(has_color(&dark, [0xff, 0xd0, 0xd7, 0xff]));
+        let dark_down = render_status("-2", Tone::Down, Appearance::Dark);
+        assert!(has_color(&dark_down, [0x65, 0xff, 0xd0, 0xff]));
         assert!(up.width > 8 && up.height >= 16);
         assert_eq!(up.rgba.len(), (up.width * up.height * 4) as usize);
     }
