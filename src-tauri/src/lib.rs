@@ -59,13 +59,10 @@ pub fn run() {
             bar: Mutex::new(BarState::SignedOut),
             poll_tx,
         })
-        .manage(report::ReportState::new(None))
         .invoke_handler(tauri::generate_handler![
             session::store_session_token,
             session::clear_session,
-            session::family_changed,
-            report::load_daily_report,
-            report::export_daily_report
+            session::family_changed
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -79,6 +76,7 @@ pub fn run() {
                 .min_inner_size(960.0, 640.0)
                 .visible(false)
                 .initialization_script(glance_core::SESSION_HOOK)
+                .on_download(report::handle_download)
                 .build()?;
             let _ = window.hide();
             let app_handle = handle.clone();
@@ -89,9 +87,7 @@ pub fn run() {
                         let _ = window.hide();
                     }
                     #[cfg(target_os = "macos")]
-                    if app_handle.get_webview_window("daily-report").is_none_or(|report| !report.is_visible().unwrap_or(false)) {
-                        let _ = app_handle.set_activation_policy(tauri::ActivationPolicy::Accessory);
-                    }
+                    let _ = app_handle.set_activation_policy(tauri::ActivationPolicy::Accessory);
                 }
             });
             tray::create(&handle)?;
@@ -194,7 +190,7 @@ pub fn handle_menu(app: &AppHandle, id: &str) {
     }
     match id {
         "open" => show_main(app),
-        "daily-report" => report::show(app),
+        "daily-report" => open_path(app, report::PATH),
         "refresh" => {
             let _ = app.state::<AppState>().poll_tx.try_send(());
         }

@@ -1225,7 +1225,7 @@ dependencies = [
 
 [[package]]
 name = "family-wealth-terminal"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "cocoa",
  "glance-core",
