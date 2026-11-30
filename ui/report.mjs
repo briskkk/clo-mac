@@ -1,4 +1,5 @@
 import { renderReport, describeReport } from './report-renderer.mjs'
+import { beijingToday, calculateReport } from './report-calculation.mjs'
 
 const canvas = document.querySelector('#report')
 const message = document.querySelector('#message')
@@ -6,25 +7,40 @@ const snapshot = document.querySelector('#snapshot')
 const copy = document.querySelector('#copy')
 const save = document.querySelector('#save')
 const refresh = document.querySelector('#refresh')
+const basis = document.querySelector('#basis')
+const date = document.querySelector('#date')
+const dateFilter = document.querySelector('#date-filter')
 const native = window.__TAURI__
 const demo = !native && new URLSearchParams(location.search).get('demo') === '1'
+document.querySelector('#filters').hidden = !native
+date.max = date.value = beijingToday()
 let current = null
 let busy = false
 let epoch = 0
 
 function notify(text, error = false) { message.textContent = text; message.classList.toggle('error', error) }
-function controls() { refresh.disabled = busy; copy.disabled = busy || !current; save.disabled = busy || !current }
+function controls() {
+  refresh.disabled = basis.disabled = date.disabled = busy
+  copy.disabled = save.disabled = busy || !current
+}
 function clear() {
   current = null; canvas.hidden = true; canvas.width = 1080; canvas.height = 1440
   document.querySelector('#accessible-report').textContent = ''; controls()
 }
 async function load() {
   const request = ++epoch
+  const mode = basis.value
+  date.max = beijingToday()
+  dateFilter.hidden = mode === 'live'
   busy = true; clear(); snapshot.textContent = '正在生成…'; notify('正在读取当日投资记录…'); controls()
   try {
     let response
     if (demo) response = { report: (await import('./report-demo.mjs')).demoReport(), revision: 'demo' }
-    else if (native) response = await native.core.invoke('load_daily_report')
+    else if (native) {
+      if (mode !== 'live' && (!date.value || !date.validity.valid)) throw new Error('请选择有效的当前或历史日期')
+      response = await native.core.invoke('load_daily_report', { date: mode === 'live' ? null : date.value })
+      if (mode !== 'live') response.report = calculateReport(response.report, mode)
+    }
     else throw new Error('请从家庭财富终端菜单栏打开投资日报')
     await document.fonts.ready
     if (request !== epoch) return
@@ -64,6 +80,8 @@ async function exportImage(copyImage) {
 }
 
 refresh.addEventListener('click', load)
+basis.addEventListener('change', load)
+date.addEventListener('change', load)
 copy.addEventListener('click', () => exportImage(true))
 save.addEventListener('click', () => exportImage(false))
 if (native) {

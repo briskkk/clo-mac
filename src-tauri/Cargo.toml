@@ -1,6 +1,6 @@
 [package]
 name = "family-wealth-terminal"
-version = "0.2.6"
+version = "0.2.7"
 description = "家庭财富终端 macOS 菜单栏客户端"
 authors = ["compounding-life-os"]
 edition = "2021"

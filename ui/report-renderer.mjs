@@ -34,6 +34,9 @@ export function validateReport(report) {
 function footer(report) {
   const labels = { LIVE: '实时', ESTIMATED: '估算', SETTLED: '官方净值', PARTIAL: '估值不完整', UNAVAILABLE: '暂无当日收益' }
   const pieces = [labels[report.valuation.status]]
+  if (report.basis) pieces.unshift(report.basis === 'market' ? '市场交易日' : '北京归属日')
+  if (report.uncovered) pieces.push(`${report.uncovered} 项缺少收益依据`)
+  if (report.unknownOperations) pieces.push('部分操作缺少金额或汇率')
   if (report.valuation.status === 'PARTIAL' && Number.isFinite(report.valuation.coveragePct)) pieces.push(`行情覆盖 ${report.valuation.coveragePct.toFixed(1)}%`)
   const day = report.valuation.asOfDate
   if (report.pnl != null && !day) pieces.push('收益归属日待核对')
@@ -87,7 +90,7 @@ export function renderReport(canvas, input) {
   figure(report.pct, 615, 374, 68, 395, '%')
   ctx.beginPath(); ctx.strokeStyle = COLOR.rule; ctx.moveTo(554, 277); ctx.lineTo(554, 384); ctx.stroke()
   line(410)
-  drawCurve(ctx, report.curve, text, report.pnl)
+  drawCurve(ctx, report.curve, text, report.pnl, report.basis ? '自选日期暂无分时数据' : '暂无分时数据')
 
   text('收益 TOP 5', 70, 688, 42, { weight: 600 })
   text('持仓', 70, 744, 28)
@@ -95,7 +98,7 @@ export function renderReport(canvas, input) {
   text('收益率', 1010, 744, 28, { align: 'right' })
   line(766)
   let y = 766
-  if (!leaders.length) { text(report.pnl == null ? '暂无收益数据' : '今日暂无盈利持仓', 70, y + 41, 28, { color: COLOR.muted }); y += 62 }
+  if (!leaders.length) { text(report.pnl == null ? '暂无收益数据' : '当日暂无盈利持仓', 70, y + 41, 28, { color: COLOR.muted }); y += 62 }
   for (const [index, row] of leaders.entries()) {
     const h = Math.max(56, row.lines.length * 34 + 20)
     text(String(index + 1).padStart(2, '0'), 70, y + 38, 28, { numeric: true, color: COLOR.muted })
@@ -109,9 +112,9 @@ export function renderReport(canvas, input) {
   text(amount(report.remainingPnl) + (report.remainingPnl == null ? '' : ' 元'), 1010, y, 30, { numeric: true, align: 'right', color: tone(report.remainingPnl) })
   line(y + 26)
   y += 96
-  text('今日操作', 70, y, 42, { weight: 600 })
+  text(report.basis ? '当日操作' : '今日操作', 70, y, 42, { weight: 600 })
   text('金额（元）', 1010, y, 28, { align: 'right' }); y += 30; line(y)
-  if (!operations.length) { text('今日无操作', 70, y + 42, 28, { color: COLOR.muted }); y += 62 }
+  if (!operations.length) { text(report.unknownOperations ? '暂无可核对的操作金额' : report.basis ? '当日无操作' : '今日无操作', 70, y + 42, 28, { color: COLOR.muted }); y += 62 }
   for (const row of operations) {
     const h = Math.max(62, row.lines.length * 34 + 20)
     text(row.side === 'BUY' ? '买入' : '卖出', 70, y + 42, 30)
@@ -123,8 +126,8 @@ export function renderReport(canvas, input) {
   return { width: canvas.width, height: canvas.height }
 }
 
-function drawCurve(ctx, points, text, pnl) {
-  if (points.length < 2) { text('暂无分时数据', 540, 534, 28, { align: 'center', color: COLOR.muted }); return }
+function drawCurve(ctx, points, text, pnl, emptyLabel) {
+  if (points.length < 2) { text(emptyLabel, 540, 534, 28, { align: 'center', color: COLOR.muted }); return }
   const box = { x: 137, y: 441, w: 873, h: 154 }
   const values = points.map((p) => p.pnl)
   const low = Math.min(0, ...values); const high = Math.max(0, ...values)
@@ -155,5 +158,5 @@ function drawCurve(ctx, points, text, pnl) {
 export function describeReport(report) {
   return ['复利生活 投资日报', report.date, `当日盈亏 ${amount(report.pnl)} 元，收益率 ${amount(report.pct)}%`,
     '收益TOP5', ...report.leaders.map((r) => `${r.name} ${amount(r.pnl)}元 ${amount(r.pct)}%`),
-    `其余持仓 ${amount(report.remainingPnl)}元`, '今日操作', ...report.operations.map((r) => `${r.side === 'BUY' ? '买入' : '卖出'} ${r.name} ${amount(r.amount, false)}元${r.pending ? ' 待确认' : ''}`), footer(report)].join('\n')
+    `其余持仓 ${amount(report.remainingPnl)}元`, report.basis ? '当日操作' : '今日操作', ...report.operations.map((r) => `${r.side === 'BUY' ? '买入' : '卖出'} ${r.name} ${amount(r.amount, false)}元${r.pending ? ' 待确认' : ''}`), footer(report)].join('\n')
 }

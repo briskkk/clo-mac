@@ -8,12 +8,24 @@
 </head>
 <body>
   <header class="toolbar">
-    <div class="heading"><h1>投资日报</h1><p id="snapshot">正在生成…</p></div>
-    <nav aria-label="日报操作">
-      <button id="refresh" type="button">刷新</button>
-      <button id="copy" type="button" disabled>复制图片</button>
-      <button id="save" class="primary" type="button" disabled>保存 PNG</button>
-    </nav>
+    <div class="toolbar-row">
+      <div class="heading"><h1>投资日报</h1><p id="snapshot">正在生成…</p></div>
+      <nav aria-label="日报操作">
+        <button id="refresh" type="button">刷新</button>
+        <button id="copy" type="button" disabled>复制图片</button>
+        <button id="save" class="primary" type="button" disabled>保存 PNG</button>
+      </nav>
+    </div>
+    <div id="filters" class="filters">
+      <label>收益口径
+        <select id="basis">
+          <option value="live">实时</option>
+          <option value="market">市场交易日</option>
+          <option value="beijing">北京归属日</option>
+        </select>
+      </label>
+      <label id="date-filter" hidden>日期 <input id="date" type="date" required /></label>
+    </div>
   </header>
   <main>
     <p id="message" role="status" aria-live="polite">正在读取当日投资记录…</p>

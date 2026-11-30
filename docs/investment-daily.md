@@ -47,6 +47,10 @@
 
 服务端实现在 [CLO WEB](https://github.com/briskkk/compounding-life-os) 的 `src/lib/engine/daily-report.ts`、`src/lib/services/daily-report-series.ts`、`src/app/api/desktop/daily-report/route.ts`。计算复用 `buildDesktopGlance`、`observeLivePortfolio`、`buildIntradayCurves` 与现有分钟行情提供器，无新账本、schema 或交易写入。
 
+自选日期使用 `GET /api/desktop/daily-report-snapshot?date=YYYY-MM-DD`。接口返回同一家庭的场次起末持仓、原币收盘或当前报价、前收、有效流水、汇率及期初现金等数据。客户端从这份快照选择场次，重算金额、百分比和榜单。选市场交易日时用美东同日期场次，选北京归属日时用美东前一日场次。场外基金沿用净值所属日，买卖列表按选中口径归属。
+
+自选日报收益率以选定各场次的期初持仓和北京当日期初现金、手动估值及在途为基准。交易金额从标的损益中剔除，费用和分红计入。场次行情不齐时标出缺口，缺乏期初市值或汇率时留空收益率。自选快照暂不提供分钟曲线。
+
 Mac 预览和 PNG 渲染：`ui/report.html`、`ui/report-renderer.mjs`。`report-renderer.mjs` 可供 Web 端评估复用，包含数据完整性检查、换行与动态图高。Mac 原生导出在 `src-tauri/src/report.rs`，令牌不进本地页面；导出绑定登录、服务器、家庭与快照版本，切换状态后失效。
 
 `report-demo.mjs` 只用于显式 `report.html?demo=1` 的浏览器设计预览，真实客户端不会回落到示例。

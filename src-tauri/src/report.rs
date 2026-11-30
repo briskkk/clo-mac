@@ -126,8 +126,12 @@ pub struct ReportResponse {
 pub async fn load_daily_report(
     app: AppHandle,
     window: WebviewWindow,
+    date: Option<String>,
 ) -> Result<ReportResponse, String> {
     local_report(&window)?;
+    if date.as_deref().is_some_and(|date| !valid_date(date)) {
+        return Err("请选择有效日期".into());
+    }
     let request = REQUEST.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
     let state = app.state::<AppState>();
     let (base, token, generation) = {
@@ -141,7 +145,16 @@ pub async fn load_daily_report(
             session.generation,
         )
     };
-    let endpoint = page_url(&base, "/api/desktop/daily-report").map_err(|_| "服务器地址无效")?;
+    let path = if date.is_some() {
+        "/api/desktop/daily-report-snapshot"
+    } else {
+        "/api/desktop/daily-report"
+    };
+    let endpoint = page_url(&base, path).map_err(|_| "服务器地址无效")?;
+    let mut endpoint = url::Url::parse(&endpoint).map_err(|_| "服务器地址无效")?;
+    if let Some(date) = &date {
+        endpoint.query_pairs_mut().append_pair("date", date);
+    }
     let response = state
         .http
         .get(endpoint)
@@ -153,6 +166,8 @@ pub async fn load_daily_report(
         .map_err(|_| "日报读取失败，请检查网络后重试")?;
     match response.status().as_u16() {
         401 | 403 => return Err("登录已失效，请在工作台重新登录".into()),
+        400 if date.is_some() => return Err("请选择有效的当前或历史日期".into()),
+        404 | 501 if date.is_some() => return Err("当前服务器尚未提供自选日期的日报快照".into()),
         404 | 501 => return Err("服务器尚未提供投资日报，请先更新 CLO WEB 服务".into()),
         _ if !response.status().is_success() => {
             return Err("服务器暂时无法生成日报，请稍后重试".into())
@@ -169,12 +184,15 @@ pub async fn load_daily_report(
     }
     let scope: HouseholdScope =
         serde_json::from_value(value["scope"].clone()).map_err(|_| "日报缺少家庭上下文")?;
-    let report = value["report"].clone();
-    let date = report["date"]
+    let report = value[if date.is_some() { "snapshot" } else { "report" }].clone();
+    let resolved_date = report["date"]
         .as_str()
         .filter(|date| valid_date(date))
         .ok_or("日报日期无效")?
         .to_string();
+    if date.as_ref().is_some_and(|date| date != &resolved_date) {
+        return Err("返回的快照日期与所选日期不一致".into());
+    }
     let revision = format!(
         "{}-{}",
         generation,
@@ -188,7 +206,7 @@ pub async fn load_daily_report(
         base,
         scope,
         revision: revision.clone(),
-        date,
+        date: resolved_date,
     };
     // Never apply an in-flight response from a previous login, server or family.
     let session = state.session.lock().unwrap_or_else(|e| e.into_inner());
