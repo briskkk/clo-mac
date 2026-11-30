@@ -28,7 +28,7 @@ pub use summary::{parse_summary, HouseholdScope, SummaryGlance};
 pub use tasks::{notification_id, parse_task_response, parse_tasks, TaskSnap};
 pub use url_base::{
     normalize_base_url, page_url, preset_of, ServerPreset, UrlError, DEFAULT_BASE_URL,
-    LOCAL_BASE_URL,
+    LOCAL_BASE_URL, OVERVIEW_LINKS,
 };
 
 /// 登录接口返回的会话令牌。拒绝空值、过长值和口令字符，错误信息不回显原文。

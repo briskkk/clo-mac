@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>投资日报 · 复利生活</title>
+  <link rel="stylesheet" href="report.css" />
+</head>
+<body>
+  <header class="toolbar">
+    <div class="heading"><h1>投资日报</h1><p id="snapshot">正在生成…</p></div>
+    <nav aria-label="日报操作">
+      <button id="refresh" type="button">刷新</button>
+      <button id="copy" type="button" disabled>复制图片</button>
+      <button id="save" class="primary" type="button" disabled>保存 PNG</button>
+    </nav>
+  </header>
+  <main>
+    <p id="message" role="status" aria-live="polite">正在读取当日投资记录…</p>
+    <canvas id="report" width="1080" height="1440" hidden aria-label="投资日报图片预览"></canvas>
+    <div id="accessible-report" class="sr-only"></div>
+  </main>
+  <script type="module" src="report.mjs"></script>
+</body>
+</html>

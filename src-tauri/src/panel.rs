@@ -478,6 +478,21 @@ mod mac {
                     ALIGN_LEFT,
                 );
             }
+            GlanceLine::OverviewLinks => {
+                let gap = 8.0;
+                let width = (inner - gap) / 2.0;
+                for (index, link) in glance_core::OVERVIEW_LINKS.iter().enumerate() {
+                    add_button(
+                        parent,
+                        link.label,
+                        link.id,
+                        NSRect::new(
+                            NSPoint::new(PAD + index as f64 * (width + gap), bottom),
+                            NSSize::new(width, 32.0),
+                        ),
+                    );
+                }
+            }
             GlanceLine::Workbench { id, label } => {
                 add_button(
                     parent,
@@ -499,7 +514,7 @@ mod mac {
             GlanceLine::Section(_) => 28.0,
             GlanceLine::Todo { .. } => 36.0,
             GlanceLine::Note(_) => 22.0,
-            GlanceLine::Workbench { .. } => 50.0,
+            GlanceLine::OverviewLinks | GlanceLine::Workbench { .. } => 50.0,
         }
     }
 

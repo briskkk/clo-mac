@@ -212,6 +212,11 @@ pub fn menu_entries(state: &BarState, preset: ServerPreset) -> Vec<MenuEntry> {
     }
     entries.push(MenuEntry::sep());
     entries.push(MenuEntry::item("open", "打开工作台", true));
+    if matches!(state, BarState::Ready { .. }) {
+        entries.push(MenuEntry::item("daily-report", "生成投资日报", true));
+        entries
+            .extend(crate::OVERVIEW_LINKS.map(|link| MenuEntry::item(link.id, link.label, true)));
+    }
     if matches!(
         state,
         BarState::Ready { .. } | BarState::Unavailable(_) | BarState::Syncing
@@ -369,6 +374,7 @@ mod tests {
         assert!(labels.iter().any(|label| label == "请在工作台中登录"));
         assert!(labels.iter().any(|label| label == "打开工作台"));
         assert!(!labels.iter().any(|label| label == "立即刷新"));
+        assert!(!labels.iter().any(|label| label == "投资表现"));
         assert!(!labels
             .iter()
             .any(|label| label.contains('¥') || label.contains('+')));
@@ -399,6 +405,11 @@ mod tests {
         assert!(entries
             .iter()
             .any(|entry| entry.id == "refresh" && entry.label == "立即刷新" && entry.enabled));
+        for link in crate::OVERVIEW_LINKS {
+            assert!(entries
+                .iter()
+                .any(|entry| entry.id == link.id && entry.label == link.label && entry.enabled));
+        }
         assert!(tooltip(&state).contains("待办 2"));
     }
 

@@ -132,6 +132,7 @@ mod mac {
     }
 
     pub fn apply(app: &AppHandle) {
+        crate::report::sync_scope(app);
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || {
             let bar = current_bar(&handle);

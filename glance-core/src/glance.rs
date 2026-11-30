@@ -3,7 +3,7 @@
 use crate::menu::{BarState, TaskSource};
 use crate::money::{format_cny, Tone};
 
-/// 原生概览的一行。工作台按钮始终在最后，由用户决定要不要离开概览。
+/// 原生概览的一行。导航入口在底部。
 #[derive(Debug, Clone, PartialEq)]
 pub enum GlanceLine {
     Status(String),
@@ -27,6 +27,7 @@ pub enum GlanceLine {
         enabled: bool,
     },
     Note(String),
+    OverviewLinks,
     Workbench {
         id: &'static str,
         label: &'static str,
@@ -47,7 +48,7 @@ pub fn glance_lines(state: &BarState) -> Vec<GlanceLine> {
         BarState::Unavailable(tasks) => {
             lines.push(GlanceLine::Status("暂无数据".to_string()));
             lines.push(GlanceLine::Note("暂时没有读到财富摘要".to_string()));
-            lines.push(GlanceLine::Section("待办".into()));
+            lines.push(GlanceLine::Section("待核对".into()));
             push_tasks(&mut lines, tasks);
         }
         BarState::LoggingOut => lines.push(GlanceLine::Status("正在退出登录".into())),
@@ -80,17 +81,25 @@ pub fn glance_lines(state: &BarState) -> Vec<GlanceLine> {
                 label: "可投资资产".to_string(),
                 value: format_cny(summary.investable).unwrap_or_else(|| "—".to_string()),
             });
-            lines.push(GlanceLine::Section("待办".to_string()));
+            lines.push(GlanceLine::Section("待核对".to_string()));
             push_tasks(&mut lines, tasks);
             lines.push(GlanceLine::Note(summary.valuation_note()));
             lines.extend(summary.quote_note().map(GlanceLine::Note));
             lines.extend(summary.sync_note().map(GlanceLine::Note));
         }
     }
-    lines.push(GlanceLine::Workbench {
-        id: "open",
-        label: "打开工作台",
-    });
+    if matches!(state, BarState::Ready { .. }) {
+        lines.push(GlanceLine::Workbench {
+            id: "daily-report",
+            label: "生成投资日报",
+        });
+        lines.push(GlanceLine::OverviewLinks);
+    } else {
+        lines.push(GlanceLine::Workbench {
+            id: "open",
+            label: "打开工作台",
+        });
+    }
     lines
 }
 
@@ -223,13 +232,7 @@ mod tests {
         assert!(up
             .iter()
             .any(|line| matches!(line, GlanceLine::Note(text) if text == "接口返回于 15:04")));
-        assert!(matches!(
-            up.last(),
-            Some(GlanceLine::Workbench {
-                id: "open",
-                label: "打开工作台"
-            })
-        ));
+        assert_eq!(up.last(), Some(&GlanceLine::OverviewLinks));
 
         let down = glance_lines(&BarState::Ready {
             summary: summary(-1.2, Tone::Down, "-1.20"),

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 
 const DEFAULT_PORT = 31420
 const root = fileURLToPath(new URL('../ui/', import.meta.url))
-const types = { '.html': 'text/html; charset=utf-8', '.png': 'image/png' }
+const types = { '.html': 'text/html; charset=utf-8', '.png': 'image/png', '.css': 'text/css; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8' }
 
 function devPort() {
   const raw = process.env.CLO_DEV_PORT

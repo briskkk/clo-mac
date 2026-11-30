@@ -4,7 +4,7 @@
   "scripts": {
     "dev": "node scripts/tauri-dev.mjs",
     "build": "tauri build --bundles app",
-    "test": "cargo test --manifest-path glance-core/Cargo.toml"
+    "test": "cargo test --manifest-path glance-core/Cargo.toml && node --test scripts/report.test.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"

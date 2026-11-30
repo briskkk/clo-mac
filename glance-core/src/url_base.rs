@@ -1,6 +1,25 @@
 pub const DEFAULT_BASE_URL: &str = "https://www.huayanpei.com";
 pub const LOCAL_BASE_URL: &str = "http://localhost:3000";
 
+pub struct OverviewLink {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub path: &'static str,
+}
+
+pub const OVERVIEW_LINKS: [OverviewLink; 2] = [
+    OverviewLink {
+        id: "overview-household",
+        label: "家庭资产",
+        path: "/",
+    },
+    OverviewLink {
+        id: "overview-investment",
+        label: "投资表现",
+        path: "/?view=investment",
+    },
+];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServerPreset {
     Production,
@@ -107,6 +126,23 @@ pub fn page_url(base: &str, path: &str) -> Result<String, UrlError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn overview_links_open_both_web_views_on_the_selected_server() {
+        let [household, investment] = OVERVIEW_LINKS;
+        assert_eq!(
+            page_url(DEFAULT_BASE_URL, household.path).unwrap(),
+            "https://www.huayanpei.com/"
+        );
+        assert_eq!(
+            page_url(DEFAULT_BASE_URL, investment.path).unwrap(),
+            "https://www.huayanpei.com/?view=investment"
+        );
+        assert_eq!(
+            page_url(LOCAL_BASE_URL, investment.path).unwrap(),
+            "http://localhost:3000/?view=investment"
+        );
+    }
 
     #[test]
     fn defaults_and_local_dev_are_allowed() {

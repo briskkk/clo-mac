@@ -1,0 +1,21 @@
+:root { color-scheme: light; font: 14px/1.5 -apple-system, BlinkMacSystemFont, sans-serif; color: #30352f; background: #eaece9; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+.toolbar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 86px; padding: 16px 24px; background: #fafbf9; border-bottom: 1px solid #d8ddd6; }
+h1 { margin: 0; font-size: 17px; font-weight: 600; }
+.heading p { margin: 3px 0 0; font-size: 12px; color: #73796f; }
+nav { display: flex; gap: 8px; flex-shrink: 0; }
+button { appearance: none; padding: 8px 12px; border: 1px solid #cbd1c7; border-radius: 6px; background: #fff; color: #30352f; font: inherit; cursor: pointer; }
+button:hover:not(:disabled) { background: #f0f3ed; }
+button:focus-visible { outline: 3px solid #7d9481; outline-offset: 3px; }
+button.primary { background: #35473a; border-color: #35473a; color: #fff; }
+button.primary:hover:not(:disabled) { background: #26372b; }
+button:disabled { opacity: .45; cursor: default; }
+main { padding: 28px; max-width: 850px; margin: 0 auto; }
+canvas { display: block; width: 100%; height: auto; background: #fafaf8; box-shadow: 0 3px 22px #25302712; }
+canvas[hidden] { display: none; }
+#message { margin: 0 0 18px; text-align: center; color: #73796f; font-size: 13px; }
+#message.error { color: #a14438; }
+#message:empty { display: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: pre-line; border: 0; }
+@media (max-width: 600px) { .toolbar { padding: 12px 16px; gap: 10px; flex-wrap: wrap; } main { padding: 16px; } button { padding: 7px 10px; } }

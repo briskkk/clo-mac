@@ -1,6 +1,7 @@
 mod macos;
 mod panel;
 mod poll;
+mod report;
 mod secret;
 mod session;
 mod tray;
@@ -8,7 +9,9 @@ mod tray;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use glance_core::{page_url, BarState, HouseholdScope, TaskSnap, DEFAULT_BASE_URL, LOCAL_BASE_URL};
+use glance_core::{
+    page_url, BarState, HouseholdScope, TaskSnap, DEFAULT_BASE_URL, LOCAL_BASE_URL, OVERVIEW_LINKS,
+};
 use serde::{Deserialize, Serialize};
 use session::SessionState;
 use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
@@ -56,10 +59,13 @@ pub fn run() {
             bar: Mutex::new(BarState::SignedOut),
             poll_tx,
         })
+        .manage(report::ReportState::new(None))
         .invoke_handler(tauri::generate_handler![
             session::store_session_token,
             session::clear_session,
-            session::family_changed
+            session::family_changed,
+            report::load_daily_report,
+            report::export_daily_report
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -68,7 +74,7 @@ pub fn run() {
             let start = page_url(&base, "/").unwrap_or_else(|_| format!("{DEFAULT_BASE_URL}/"));
             let url = url::Url::parse(&start).expect("base url");
             let window = WebviewWindowBuilder::new(&handle, "main", WebviewUrl::External(url))
-                .title("家庭财富终端")
+                .title("Compound Life · 家庭财富终端")
                 .inner_size(1280.0, 840.0)
                 .min_inner_size(960.0, 640.0)
                 .visible(false)
@@ -83,10 +89,13 @@ pub fn run() {
                         let _ = window.hide();
                     }
                     #[cfg(target_os = "macos")]
-                    let _ = app_handle.set_activation_policy(tauri::ActivationPolicy::Accessory);
+                    if app_handle.get_webview_window("daily-report").is_none_or(|report| !report.is_visible().unwrap_or(false)) {
+                        let _ = app_handle.set_activation_policy(tauri::ActivationPolicy::Accessory);
+                    }
                 }
             });
             tray::create(&handle)?;
+            report::install_menu(&handle)?;
             tray::apply(&handle);
             let notify_handle = handle.clone();
             let _ = handle.notification().on_action(move |action| {
@@ -179,8 +188,13 @@ pub fn show_main(app: &AppHandle) {
 }
 
 pub fn handle_menu(app: &AppHandle, id: &str) {
+    if let Some(link) = OVERVIEW_LINKS.iter().find(|link| link.id == id) {
+        open_path(app, link.path);
+        return;
+    }
     match id {
         "open" => show_main(app),
+        "daily-report" => report::show(app),
         "refresh" => {
             let _ = app.state::<AppState>().poll_tx.try_send(());
         }
