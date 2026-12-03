@@ -14,9 +14,9 @@ pub const OVERVIEW_LINKS: [OverviewLink; 2] = [
         path: "/",
     },
     OverviewLink {
-        id: "overview-investment",
-        label: "投资表现",
-        path: "/?view=investment",
+        id: "overview-watch",
+        label: "看盘",
+        path: "/watch",
     },
 ];
 
@@ -97,7 +97,11 @@ fn parse_port_suffix(suffix: &str) -> Result<Option<u16>, UrlError> {
 
 fn is_public_ip(host: &str) -> bool {
     let octets: Vec<_> = host.split('.').collect();
-    if octets.len() != 4 || octets.iter().any(|part| part.is_empty() || !part.chars().all(|ch| ch.is_ascii_digit())) {
+    if octets.len() != 4
+        || octets
+            .iter()
+            .any(|part| part.is_empty() || !part.chars().all(|ch| ch.is_ascii_digit()))
+    {
         return false;
     }
     host != "127.0.0.1"
@@ -136,19 +140,28 @@ mod tests {
         );
         assert_eq!(
             page_url(DEFAULT_BASE_URL, investment.path).unwrap(),
-            "https://www.huayanpei.com/?view=investment"
+            "https://www.huayanpei.com/watch"
         );
         assert_eq!(
             page_url(LOCAL_BASE_URL, investment.path).unwrap(),
-            "http://localhost:3000/?view=investment"
+            "http://localhost:3000/watch"
         );
+        assert!(OVERVIEW_LINKS
+            .iter()
+            .all(|link| !link.path.contains("view=investment") && !link.path.contains("report=")));
     }
 
     #[test]
     fn defaults_and_local_dev_are_allowed() {
-        assert_eq!(normalize_base_url(" https://www.huayanpei.com/ ").unwrap(), DEFAULT_BASE_URL);
+        assert_eq!(
+            normalize_base_url(" https://www.huayanpei.com/ ").unwrap(),
+            DEFAULT_BASE_URL
+        );
         assert_eq!(normalize_base_url(LOCAL_BASE_URL).unwrap(), LOCAL_BASE_URL);
-        assert_eq!(normalize_base_url("http://127.0.0.1:3000").unwrap(), "http://127.0.0.1:3000");
+        assert_eq!(
+            normalize_base_url("http://127.0.0.1:3000").unwrap(),
+            "http://127.0.0.1:3000"
+        );
         assert!(normalize_base_url("http://example.com").is_err());
         assert!(normalize_base_url("https://user:secret@www.huayanpei.com").is_err());
         assert!(normalize_base_url("http://203.0.113.10").is_err());

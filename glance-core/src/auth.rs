@@ -43,6 +43,10 @@ mod tests {
             ReadFailure::SignedOut
         );
         assert_eq!(
+            classify_read_failure(401, r#"{"ok":false,"error":"User session required"}"#),
+            ReadFailure::SignedOut
+        );
+        assert_eq!(
             classify_read_failure(403, "forbidden"),
             ReadFailure::SignedOut
         );

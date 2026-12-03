@@ -99,5 +99,13 @@ mod tests {
         assert_eq!(tasks.len(), 1);
         assert_eq!(tasks[0].href, "/fund-confirmations");
         assert_eq!(notification_id("FUND_CONFIRMATION"), 1);
+        let (scope, tasks) = parse_task_response(
+            r#"{"ok":true,"scope":{"userId":"user","familyId":"family","familyName":"华"},"totalCount":2,"tasks":[
+                {"key":"INVESTMENT_PLAN","count":1,"title":"1 个定投节点待核对","detail":"核对","href":"/investment-plans","action":"去核对定投","evidence":{"planCount":1}}
+            ]}"#,
+        )
+        .unwrap();
+        assert_eq!(scope.unwrap().family_id, "family");
+        assert_eq!(tasks[0].href, "/investment-plans");
     }
 }

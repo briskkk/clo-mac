@@ -33,14 +33,20 @@ export function validateReport(report) {
 
 function footer(report) {
   const labels = { LIVE: '实时', ESTIMATED: '估算', SETTLED: '官方净值', PARTIAL: '估值不完整', UNAVAILABLE: '暂无当日收益' }
-  const pieces = [labels[report.valuation.status]]
+  const closureOnly = report.valuation.status === 'UNAVAILABLE' && report.closedSessions && !report.uncovered
+  const pieces = [closureOnly ? '休市' : labels[report.valuation.status]]
   if (report.basis) pieces.unshift(report.basis === 'market' ? '市场交易日' : '北京归属日')
   if (report.uncovered) pieces.push(`${report.uncovered} 项缺少收益依据`)
+  if (report.closedSessions && !closureOnly) pieces.push(`${report.closedSessions} 项休市`)
   if (report.unknownOperations) pieces.push('部分操作缺少金额或汇率')
   if (report.valuation.status === 'PARTIAL' && Number.isFinite(report.valuation.coveragePct)) pieces.push(`行情覆盖 ${report.valuation.coveragePct.toFixed(1)}%`)
   const day = report.valuation.asOfDate
   if (report.pnl != null && !day) pieces.push('收益归属日待核对')
   else if (day && day !== report.date) pieces.push(`收益归属 ${day}`)
+  if (report.simulated === true) pieces.push('模拟行情')
+  if (report.curve.length > 1 && Number.isInteger(report.curveAssets) && report.curveAssets > 0) {
+    pieces.push(`分时 ${report.curveAssets} 项`)
+  }
   if (report.demo) pieces.push('演示数据')
   return pieces.join(' · ')
 }

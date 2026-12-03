@@ -1,0 +1,6 @@
+{
+  "identifier": "daily-report",
+  "description": "本地投资日报预览与图片导出；远程工作台不能调用。",
+  "windows": ["daily-report"],
+  "permissions": ["core:default", "allow-load-daily-report", "allow-export-daily-report"]
+}

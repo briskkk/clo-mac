@@ -30,7 +30,8 @@ pub struct Valuation {
 
 use crate::money::{format_percent, format_signed_amount, Tone};
 
-/// `GET /api/mobile/summary` 里菜单栏会用到的字段。没有的字段保持空，不补零。
+/// `GET /api/desktop/glance` 里菜单栏会用到的字段。`dayPct` 为百分数（`1` = `1%`）。
+/// 没有的字段保持空，不补零。旧服务端可回落到不含 scope / valuation 的 `/api/mobile/summary`。
 #[derive(Debug, Clone, PartialEq)]
 pub struct SummaryGlance {
     pub day_pnl: Option<f64>,
@@ -240,6 +241,23 @@ mod tests {
             summary.sync_note().as_deref(),
             Some("同步于 11-20 14:01（北京）")
         );
+    }
+
+    #[test]
+    fn current_glance_uses_percent_points_and_ignores_family_name() {
+        let summary = parse_summary(
+            r#"{
+            "ok":true,
+            "scope":{"userId":"user","familyId":"family","familyName":"华"},
+            "netWorth":{"netWorth":10,"investable":8,"dayPnl":1.5,"dayPct":1.25},
+            "valuation":{"asOfDate":"2026-12-02","quoteAsOf":null,"syncedAt":"2026-12-02T07:00:00Z","status":"ESTIMATED","coveragePct":100}
+        }"#,
+        )
+        .unwrap();
+        assert_eq!(summary.scope.as_ref().unwrap().family_id, "family");
+        assert_eq!(summary.pnl_text, "+1.50");
+        assert_eq!(summary.pct_text, "+1.25%");
+        assert_eq!(summary.pnl_label(), "12-02 盈亏");
     }
 
     #[test]

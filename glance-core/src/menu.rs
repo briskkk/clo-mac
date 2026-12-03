@@ -8,7 +8,7 @@ use crate::url_base::ServerPreset;
 #[derive(Debug, Clone, PartialEq)]
 pub enum TaskSource {
     Engine(Vec<TaskSnap>),
-    /// 生产还没有 `/api/desktop/tasks`。数量只来自 summary.pendingPurchases。
+    /// 旧服务端没有 `/api/desktop/tasks`。数量只来自 summary.pendingPurchases。
     FundFallback {
         pending_purchase_count: u32,
     },
@@ -374,7 +374,9 @@ mod tests {
         assert!(labels.iter().any(|label| label == "请在工作台中登录"));
         assert!(labels.iter().any(|label| label == "打开工作台"));
         assert!(!labels.iter().any(|label| label == "立即刷新"));
-        assert!(!labels.iter().any(|label| label == "投资表现"));
+        assert!(!labels
+            .iter()
+            .any(|label| label == "看盘" || label == "投资表现"));
         assert!(!labels
             .iter()
             .any(|label| label.contains('¥') || label.contains('+')));

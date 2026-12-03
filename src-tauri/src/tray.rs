@@ -134,6 +134,7 @@ mod mac {
     pub fn apply(app: &AppHandle) {
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || {
+            crate::report::sync_scope(&handle);
             let bar = current_bar(&handle);
             STATUS.with(|status| {
                 if let Some(status) = status.get() {
@@ -318,4 +319,6 @@ pub fn create(_: &tauri::AppHandle) -> std::io::Result<()> {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn apply(_: &tauri::AppHandle) {}
+pub fn apply(app: &tauri::AppHandle) {
+    crate::report::sync_scope(app);
+}

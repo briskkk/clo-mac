@@ -3,6 +3,9 @@
 body { margin: 0; }
 .toolbar { position: sticky; top: 0; z-index: 1; padding: 16px 24px; background: #fafbf9; border-bottom: 1px solid #d8ddd6; }
 .toolbar-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.filters { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+.filters label { display: inline-flex; gap: 6px; align-items: center; }
+.filters label[hidden], .filters[hidden] { display: none; }
 h1 { margin: 0; font-size: 17px; font-weight: 600; }
 .heading p { margin: 3px 0 0; font-size: 12px; color: #73796f; }
 nav { display: flex; gap: 8px; flex-shrink: 0; }
