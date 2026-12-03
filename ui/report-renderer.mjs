@@ -41,6 +41,10 @@ function footer(report) {
   const day = report.valuation.asOfDate
   if (report.pnl != null && !day) pieces.push('收益归属日待核对')
   else if (day && day !== report.date) pieces.push(`收益归属 ${day}`)
+  if (report.simulated === true) pieces.push('模拟行情')
+  if (report.curve.length > 1 && Number.isInteger(report.curveAssets) && report.curveAssets > 0) {
+    pieces.push(`分时 ${report.curveAssets} 项`)
+  }
   if (report.demo) pieces.push('演示数据')
   return pieces.join(' · ')
 }

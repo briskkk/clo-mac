@@ -14,7 +14,9 @@ use glance_core::{
 };
 use serde::{Deserialize, Serialize};
 use session::SessionState;
-use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+#[cfg(target_os = "macos")]
+use tauri::RunEvent;
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_notification::NotificationExt;
 use tokio::sync::mpsc::{channel, Sender};
 
@@ -59,10 +61,13 @@ pub fn run() {
             bar: Mutex::new(BarState::SignedOut),
             poll_tx,
         })
+        .manage(report::ReportState::new(None))
         .invoke_handler(tauri::generate_handler![
             session::store_session_token,
             session::clear_session,
-            session::family_changed
+            session::family_changed,
+            report::load_daily_report,
+            report::export_daily_report
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -87,7 +92,13 @@ pub fn run() {
                         let _ = window.hide();
                     }
                     #[cfg(target_os = "macos")]
-                    let _ = app_handle.set_activation_policy(tauri::ActivationPolicy::Accessory);
+                    if app_handle
+                        .get_webview_window("daily-report")
+                        .is_none_or(|report| !report.is_visible().unwrap_or(false))
+                    {
+                        let _ =
+                            app_handle.set_activation_policy(tauri::ActivationPolicy::Accessory);
+                    }
                 }
             });
             tray::create(&handle)?;
@@ -135,9 +146,12 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("启动家庭财富终端失败")
         .run(|app, event| {
+            #[cfg(target_os = "macos")]
             if let RunEvent::Reopen { .. } = event {
                 show_main(app);
             }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app, event);
         });
 }
 
@@ -190,7 +204,7 @@ pub fn handle_menu(app: &AppHandle, id: &str) {
     }
     match id {
         "open" => show_main(app),
-        "daily-report" => open_path(app, report::PATH),
+        "daily-report" => report::show(app),
         "refresh" => {
             let _ = app.state::<AppState>().poll_tx.try_send(());
         }
