@@ -41,7 +41,7 @@ async function load() {
       response = await native.core.invoke('load_daily_report', { date: mode === 'live' ? null : date.value })
       if (mode !== 'live') response.report = calculateReport(response.report, mode)
     }
-    else throw new Error('请从家庭财富终端菜单栏打开投资日报')
+    else throw new Error('请从 CLO 菜单栏打开投资日报')
     await document.fonts.ready
     if (request !== epoch) return
     renderReport(canvas, response.report)

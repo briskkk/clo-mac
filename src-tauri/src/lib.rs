@@ -76,7 +76,7 @@ pub fn run() {
             let start = page_url(&base, "/").unwrap_or_else(|_| format!("{DEFAULT_BASE_URL}/"));
             let url = url::Url::parse(&start).expect("base url");
             let window = WebviewWindowBuilder::new(&handle, "main", WebviewUrl::External(url))
-                .title("Compound Life · 家庭财富终端")
+                .title("CLO")
                 .inner_size(1280.0, 840.0)
                 .min_inner_size(960.0, 640.0)
                 .visible(false)
@@ -144,7 +144,7 @@ pub fn run() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("启动家庭财富终端失败")
+        .expect("启动 CLO 失败")
         .run(|app, event| {
             #[cfg(target_os = "macos")]
             if let RunEvent::Reopen { .. } = event {
