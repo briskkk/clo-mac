@@ -127,6 +127,7 @@ export function calculateReport(snapshot, basis) {
     else missingCapital = true
   }
   let uncovered = 0
+  let closedCount = 0
   let unknownOperations = 0
   let covered = 0
   let pnlSum = 0
@@ -158,6 +159,12 @@ export function calculateReport(snapshot, basis) {
         openingCapital += session.startQty * session.previousClose * rate
       } else missingCapital = true
     }
+    // `closed` matches Watch tradingMarketClosed. A closure is not a missing price,
+    // and a bar dated on that closure is not that day's return. Older snapshots omit the field.
+    if (session.closed === true) {
+      closedCount++
+      continue
+    }
     const result = sessionPnl(session, rate, asset.fund)
     if (!result) {
       uncovered++
@@ -178,7 +185,7 @@ export function calculateReport(snapshot, basis) {
   const top = leaders.sort((a, b) => b.pnl - a.pnl || String(a.assetId).localeCompare(String(b.assetId))).slice(0, 5)
   const curve = curveIfReconciled(buildCurve(curveHoldings, constantPnl), pnl)
   return {
-    date, basis, pnl, uncovered, unknownOperations,
+    date, basis, pnl, uncovered, closedSessions: closedCount || undefined, unknownOperations,
     pct: pnl != null && !missingCapital && openingCapital > 0 ? round(pnl / openingCapital * 100) : null,
     valuation: {
       asOfDate: covered ? date : null, syncedAt,

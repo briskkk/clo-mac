@@ -50,20 +50,15 @@
 
 服务端实现在 [CLO WEB](https://github.com/briskkk/compounding-life-os) 的 `src/lib/engine/daily-report.ts`、`src/lib/services/daily-report-series.ts`、`src/app/api/desktop/daily-report/route.ts`。计算复用 `buildDesktopGlance`、`observeLivePortfolio`、`buildIntradayCurves` 与现有分钟行情提供器，无新账本、schema 或交易写入。
 
-自选日期使用 `GET /api/desktop/daily-report-snapshot?date=YYYY-MM-DD`。接口返回同一家庭的场次起末持仓、原币收盘或当前报价、前收、有效流水、汇率、期初现金，以及场次分钟点 `{ t, price }`。客户端从这份快照选择场次，重算金额、百分比和榜单。选市场交易日时用美东同日期场次，选北京归属日时用美东前一日场次。场外基金沿用净值所属日，买卖列表按选中口径归属。
+自选日期使用 `GET /api/desktop/daily-report-snapshot?date=YYYY-MM-DD`。接口返回同一家庭的场次起末持仓、原币收盘或当前报价、前收、有效流水、汇率、期初现金，以及场次分钟点 `{ t, price }`。客户端按返回的场次日期选用，不把分钟点重新归日。选市场交易日时用美东同日期场次，选北京归属日时用美东前一日场次。场外基金沿用净值所属日，买卖列表按选中口径归属。黄金夜市分钟点由服务端归入下一场，客户端原样使用该场次上的点。
 
 自选日报收益率以选定各场次的期初持仓和北京当日期初现金、手动估值及在途为基准。交易金额从标的损益中剔除，费用和分红计入。场次行情不齐时标出缺口，缺乏期初市值或汇率时留空收益率。至少两个分钟点时，末点价格改写为该场收盘，再合成组合分时；末点与总收益对不上，或分钟点不足时留空曲线，不画平线。
+
+有克数、按 Au99.99 计价的黄金一旦出现在快照场次里，就和其他行情场次一样计收益和分时。它的市值来自 `startQty × previousClose`，不从期初 `capital` 再加一遍。快照没有该场次时不补价格。`session.closed === true` 与看盘 `tradingMarketClosed` 相同：这是休市，不是缺价，即使当天附带收盘或分钟点也不记成当日收益。缺省 `closed` 的现行生产快照仍把没有收盘的场次记为缺少收益依据。
 
 菜单和概览打开本地日报窗口，不把主工作台导航到已失效的网页日报。导出前复核用户、家庭及快照版本。主窗口仍只接受当前工作台看盘页上、文件名符合日报规则的 blob PNG。
 
 `report-demo.mjs` 只用于显式 `report.html?demo=1` 的浏览器设计预览，真实客户端不会回落到示例。
-
-## 仍需 CLO WEB 补充的快照字段
-
-自选日期只使用快照里实际返回的场次，不自行补行情。`loadDesktopReportSnapshot` 和实时日报有两处不一致：
-
-1. `asset.manual === true` 的资产不进入价格和场次。按 `assetTracksGoldBenchmark` 用上金所 Au99.99 计价、但 `manual` 仍为 true 的可交易黄金，实时 `GET /api/desktop/daily-report` 会计入盈亏，自选快照没有场次、收盘和分钟点。请纳入 `goldUsesMarketQuote` 为真的黄金，价格和分钟点读 `AU9999`，并且不要把同一市值再放进期初 `capital`。
-2. 场次没有休市标记。看盘用 `tradingMarketClosed` 区分休市和缺价。快照缺收盘时客户端只能记成「缺少收益依据」。请在场次上增加 `closed: boolean`，口径与看盘相同。
 
 ## 上线与验证
 

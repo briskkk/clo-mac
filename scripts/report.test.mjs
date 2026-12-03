@@ -72,7 +72,9 @@ test('快照按口径选择场次，缺收盘不补零，分钟末点改写成�
   assert.equal(missing.remainingPnl, null)
   assert.deepEqual(missing.leaders, [])
   assert.equal(missing.uncovered, 1)
+  assert.equal(missing.closedSessions, undefined)
   assert.equal(missing.valuation.status, 'UNAVAILABLE')
+  assert.doesNotMatch(describeReport(missing), /休市/)
 })
 test('北京归属日使用美股前一场，买卖按所选口径过滤', () => {
   const book = snapshot([{
@@ -106,4 +108,98 @@ test('模拟行情写进文字说明', () => {
   const report = demoReport()
   report.simulated = true
   assert.match(describeReport(report), /模拟行情/)
+})
+test('快照里的黄金行情场次与其他场次一样计收益，夜市分钟点不再改日', () => {
+  const fridayNight = Date.parse('2026-11-26T16:00:00Z')
+  const mondayMorning = Date.parse('2026-11-27T01:01:00Z')
+  const book = snapshot([{
+    id: 'gold', name: '金条', currency: 'CNY', us: false, fund: false, operations: [],
+    sessions: [session({
+      startQty: 8, endQty: 8, previousClose: 400, close: 410, closed: false,
+      minutes: [
+        { t: fridayNight, price: 405 },
+        { t: mondayMorning, price: 400 },
+      ],
+    })],
+  }], [{ amount: 100, currency: 'CNY' }])
+  const report = calculateReport(book, 'market')
+  assert.equal(report.pnl, 80)
+  assert.equal(report.pct, 2.424242)
+  assert.equal(report.leaders[0].name, '金条')
+  assert.equal(report.curve[0].t, fridayNight)
+  assert.equal(report.curve.at(-1).t, mondayMorning)
+  assert.equal(report.curve.at(-1).pnl, 80)
+  assert.equal(report.closedSessions, undefined)
+  assert.equal(validateReport(report), report)
+})
+test('休市与缺价分开，没有 closed 字段时仍按缺价处理', () => {
+  const holiday = snapshot([{
+    id: 'gold', name: '金条', currency: 'CNY', us: false, fund: false, operations: [],
+    sessions: [session({ startQty: 10, endQty: 10, previousClose: 400, close: null, closed: true, minutes: [] })],
+  }])
+  const closed = calculateReport(holiday, 'market')
+  assert.equal(closed.pnl, null)
+  assert.equal(closed.pct, null)
+  assert.equal(closed.uncovered, 0)
+  assert.equal(closed.closedSessions, 1)
+  assert.deepEqual(closed.leaders, [])
+  assert.deepEqual(closed.curve, [])
+  assert.match(describeReport(closed), /休市/)
+  assert.doesNotMatch(describeReport(closed), /缺少收益依据/)
+
+  const weekend = snapshot([{
+    id: 'gold', name: '金条', currency: 'CNY', us: false, fund: false, operations: [],
+    sessions: [session({
+      startQty: 10, endQty: 10, previousClose: 410, close: 420, closed: true,
+      minutes: [
+        { t: Date.parse('2026-11-28T01:00:00Z'), price: 410 },
+        { t: Date.parse('2026-11-28T01:30:00Z'), price: 415 },
+      ],
+    })],
+  }])
+  const carried = calculateReport(weekend, 'market')
+  assert.equal(carried.pnl, null)
+  assert.equal(carried.closedSessions, 1)
+  assert.deepEqual(carried.curve, [])
+  assert.notEqual(carried.pnl, 100)
+
+  const legacy = snapshot([{
+    id: 'hs300', name: '沪深300', currency: 'CNY', us: false, fund: false, operations: [],
+    sessions: [session({ close: null, previousClose: 10 })],
+  }])
+  const gap = calculateReport(legacy, 'market')
+  assert.equal(gap.uncovered, 1)
+  assert.equal(gap.closedSessions, undefined)
+  assert.equal(gap.pnl, null)
+})
+test('休市黄金不把行情缺口算进其他持仓，生产快照没有黄金场次时不补价格', () => {
+  const mixed = snapshot([
+    {
+      id: 'hs300', name: '沪深300', currency: 'CNY', us: false, fund: false, operations: [],
+      sessions: [session({ closed: false })],
+    },
+    {
+      id: 'gold', name: '金条', currency: 'CNY', us: false, fund: false, operations: [],
+      sessions: [session({ startQty: 8, endQty: 8, previousClose: 400, close: null, closed: true })],
+    },
+  ])
+  const report = calculateReport(mixed, 'market')
+  assert.equal(report.pnl, 20)
+  assert.equal(report.uncovered, 0)
+  assert.equal(report.closedSessions, 1)
+  assert.equal(report.valuation.status, 'ESTIMATED')
+  assert.equal(report.pct, 0.606061)
+  assert.deepEqual(report.leaders.map((row) => row.name), ['沪深300'])
+  assert.match(describeReport(report), /1 项休市/)
+  assert.doesNotMatch(describeReport(report), /缺少收益依据/)
+
+  const production = snapshot([{
+    id: 'hs300', name: '沪深300', currency: 'CNY', us: false, fund: false, operations: [],
+    sessions: [session()],
+  }], [{ amount: 3000, currency: 'CNY' }])
+  const legacy = calculateReport(production, 'market')
+  assert.equal(legacy.pnl, 20)
+  assert.equal(legacy.pct, 0.645161)
+  assert.deepEqual(legacy.leaders.map((row) => row.name), ['沪深300'])
+  assert.equal(legacy.closedSessions, undefined)
 })
