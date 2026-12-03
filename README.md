@@ -1,4 +1,4 @@
-# CLO Mac · 家庭财富终端
+# CLO Mac
 
 Compound Life 的 macOS 菜单栏客户端。屏幕右上方显示组合盈亏，涨红跌绿，点一下查看净资产、可投资资产、估值状态与待办。账本、网页工作台和 API 由 [CLO WEB](https://github.com/briskkk/compounding-life-os) 提供。
 
@@ -17,7 +17,7 @@ npm ci
 npm run build
 ```
 
-构建包位于 `src-tauri/target/release/bundle/macos/家庭财富终端.app`。日常使用推荐安装到个人应用目录 `~/Applications`，这样 Finder 和 Spotlight 都有固定的启动位置。
+构建包位于 `src-tauri/target/release/bundle/macos/CLO.app`。日常使用推荐安装到个人应用目录 `~/Applications`，这样 Finder 和 Spotlight 都有固定的启动位置。
 
 ### 2. 安装并启动
 
@@ -26,13 +26,13 @@ npm run build
 ```bash
 (
   set -e
-  CLO_SOURCE="src-tauri/target/release/bundle/macos/家庭财富终端.app"
+  CLO_SOURCE="src-tauri/target/release/bundle/macos/CLO.app"
   CLO_APP_DIR="$HOME/Applications"
-  CLO_INSTALLED="$CLO_APP_DIR/家庭财富终端.app"
+  CLO_INSTALLED="$CLO_APP_DIR/CLO.app"
   mkdir -p "$CLO_APP_DIR"
 
   CLO_STAGE_DIR="$(mktemp -d "$CLO_APP_DIR/.clo-stage.XXXXXX")"
-  CLO_STAGED="$CLO_STAGE_DIR/家庭财富终端.app"
+  CLO_STAGED="$CLO_STAGE_DIR/CLO.app"
   ditto "$CLO_SOURCE" "$CLO_STAGED"
   codesign --force --sign - "$CLO_STAGED"
   codesign --verify --strict "$CLO_STAGED"
@@ -50,7 +50,7 @@ npm run build
 )
 ```
 
-以后可以在 Finder 按 `⌘⇧G` 输入 `~/Applications`，双击「家庭财富终端」，或运行 `open -g "$HOME/Applications/家庭财富终端.app"`。升级时在仓库里先运行 `git pull --ff-only`，再运行 `npm ci`、`npm run build` 并重复安装步骤。安装成功后，可在 Finder 将仓库里的构建包移到废纸篓，避免 Spotlight 显示多个同名应用。
+以后可以在 Finder 按 `⌘⇧G` 输入 `~/Applications`，双击「CLO」，或运行 `open -g "$HOME/Applications/CLO.app"`。升级时在仓库里先运行 `git pull --ff-only`，再运行 `npm ci`、`npm run build` 并重复安装步骤。安装成功后，可在 Finder 将仓库里的构建包移到废纸篓，避免 Spotlight 显示多个同名应用。
 
 本机临时签名适用于在自己 Mac 上从源码构建并安装。公开分发需要另外处理 Developer ID 签名与公证。
 
@@ -81,12 +81,12 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
 npm run dev
 ```
 
-开发脚本构建并打开 `src-tauri/target/debug/bundle/macos/家庭财富终端.app`。修改 Rust 源码后会重新构建，按 `Ctrl+C` 停止调试。通过 `.app` 启动可以使用 macOS 菜单栏功能。开发脚本的静态页面默认用 `127.0.0.1:31420`，端口冲突时运行 `CLO_DEV_PORT=31421 npm run dev`。
+开发脚本构建并打开 `src-tauri/target/debug/bundle/macos/CLO.app`。修改 Rust 源码后会重新构建，按 `Ctrl+C` 停止调试。通过 `.app` 启动可以使用 macOS 菜单栏功能。开发脚本的静态页面默认用 `127.0.0.1:31420`，端口冲突时运行 `CLO_DEV_PORT=31421 npm run dev`。
 
 ## 连接本地或自托管服务
 
 - **本机开发服务**。在另一个终端按 [CLO WEB 快速开始](https://github.com/briskkk/compounding-life-os#快速开始)启动 Web 服务，地址为 `http://localhost:3000`。正式安装版可在菜单栏右键选「本机开发 localhost:3000」，调试版也可用 `CLO_BASE_URL=http://localhost:3000 npm run dev` 启动。切换服务器后，需要使用该服务器的账号登录。
-- **自托管 HTTPS 服务**。按 [CLO WEB 部署指南](https://github.com/briskkk/compounding-life-os/blob/main/DEPLOY-TENCENT-CLOUD.md)部署后，把你的 HTTPS 域名加入 [桌面会话白名单](src-tauri/capabilities/remote-session.json)的 `remote.urls`，然后重新构建并安装。先退出已运行的客户端，再运行 `open -g --env CLO_BASE_URL=https://clo.example.com "$HOME/Applications/家庭财富终端.app"`。将示例域名替换为你的地址。使用域名和有效 HTTPS 证书。
+- **自托管 HTTPS 服务**。按 [CLO WEB 部署指南](https://github.com/briskkk/compounding-life-os/blob/main/DEPLOY-TENCENT-CLOUD.md)部署后，把你的 HTTPS 域名加入 [桌面会话白名单](src-tauri/capabilities/remote-session.json)的 `remote.urls`，然后重新构建并安装。先退出已运行的客户端，再运行 `open -g --env CLO_BASE_URL=https://clo.example.com "$HOME/Applications/CLO.app"`。将示例域名替换为你的地址。使用域名和有效 HTTPS 证书。
 - **兼容旧服务端**。桌面摘要接口尚未部署时，客户端会尝试读取移动端摘要，并显示「估值状态未提供」。升级 CLO WEB 后可使用完整的桌面估值和待办信息。
 
 登录态按服务器地址保存在系统钥匙串。应用配置目录中的 `config.json` 保存服务器地址及各家庭最近的待办提醒基线。

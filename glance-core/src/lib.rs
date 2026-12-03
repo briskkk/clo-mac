@@ -125,6 +125,20 @@ mod source_guard {
         );
 
         let dev_url = conf["build"]["devUrl"].as_str().expect("devUrl");
+        assert_eq!(conf["productName"].as_str(), Some("CLO"));
+        assert_eq!(
+            conf["identifier"].as_str(),
+            Some("com.huayanpei.family-wealth"),
+            "bundle id stays put so Keychain and Application Support keep working"
+        );
+        let secret = fs::read_to_string(root.join("src-tauri/src/secret.rs")).unwrap();
+        assert!(
+            secret.contains("const SERVICE: &str = \"com.huayanpei.family-wealth\""),
+            "Keychain service name stays on the bundle id"
+        );
+        let readme = fs::read_to_string(root.join("README.md")).unwrap();
+        assert!(readme.contains("bundle/macos/CLO.app"));
+        assert!(!readme.contains("家庭财富终端"));
         assert_eq!(dev_url, "http://127.0.0.1:31420");
         let server = fs::read_to_string(root.join("scripts/dev-server.mjs")).unwrap();
         let launcher = fs::read_to_string(root.join("scripts/tauri-dev.mjs")).unwrap();

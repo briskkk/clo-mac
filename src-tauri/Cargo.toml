@@ -1,7 +1,7 @@
 [package]
 name = "family-wealth-terminal"
-version = "0.2.9"
-description = "家庭财富终端 macOS 菜单栏客户端"
+version = "0.2.10"
+description = "CLO macOS 菜单栏客户端"
 authors = ["compounding-life-os"]
 edition = "2021"
 rust-version = "1.90"

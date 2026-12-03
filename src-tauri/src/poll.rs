@@ -255,7 +255,7 @@ fn apply_refresh(
             .notification()
             .builder()
             .id(notification_id(&task.key))
-            .title("家庭财富终端")
+            .title("CLO")
             .body(&task.title)
             .extra("href", &task.href)
             .extra("base", &base)

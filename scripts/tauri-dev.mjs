@@ -110,7 +110,7 @@ function buildApp() {
 
 function openApp() {
   if (releaseIsRunning()) {
-    console.error('发行版 .app 正在运行。请先退出菜单栏里的家庭财富终端，再执行 npm run dev。调试包和发行包使用同一个 bundle id。')
+    console.error('发行版 .app 正在运行。请先退出菜单栏里的 CLO，再执行 npm run dev。调试包和发行包使用同一个 bundle id。')
     return false
   }
   const app = bundlePath()
